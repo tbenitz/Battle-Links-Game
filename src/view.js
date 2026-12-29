@@ -209,6 +209,7 @@ class View {
       this.scene.add(model, cart, ball, shadow, aura)
       return { model, cart, ball, shadow, aura, contact }
     })
+    g.golferZones = (p) => this.actors[p.id].model.userData.hitZones(p, g.time)
     this.rewardMats = pcolors.map(
       (col, i) => new T.SpriteMaterial({ map: rewardTexture(i), toneMapped: false }),
     )
@@ -459,6 +460,7 @@ class View {
       const state = {
         ...p,
         time: t,
+        setupTime: p.id && p.address && p.gun < 0 ? Math.max(0, p.delay - g.windupTime(p)) : 0,
         dt,
         distance,
         steer: v.steer,
@@ -466,7 +468,8 @@ class View {
         stun: p.down > 0,
         collect: p.collect > 0,
       }
-      if (model.visible && (distance < 32 || this.frames % 3 === 0)) model.userData.pose(state)
+      if (g.windingUp(p) || (model.visible && (distance < 32 || this.frames % 3 === 0)))
+        model.userData.pose(state)
       if (!p.id && this.hands.visible) this.hands.userData.pose(state)
       set(cart, v.x, v.y, v.z, v.yaw, v.pitch, v.roll)
       if (cart.visible)
@@ -525,7 +528,7 @@ class View {
         a.material.color.setHex(s.color)
         a.material.wireframe = !!s.size
         a.material.opacity = s.size ? s.life * 2 : 1
-        a.scale.setScalar(s.size ? s.size * (1 - s.life * 2) : 0.125)
+        a.scale.setScalar(s.size ? s.size * (1 - s.life * 2) : 0.065)
       }
     for (; i < this.effects.children.length; i++) this.effects.children[i].visible = false
     for (i = 0; i < g.decoys.length; i++) {

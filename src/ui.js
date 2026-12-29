@@ -88,6 +88,7 @@ const choices = {
   swing: ['Arcade', 'Precision', 'Simulation'],
   assist: ['Off', 'On'],
   skill: ['Rookie', 'Club', 'Pro'],
+  pace: ['Standard · 2.2 s swing', 'Slow · 4 s swing', 'Extra slow · 5.6 s swing'],
   intensity: ['Off', 'Casual', 'High'],
   items: ['Off', 'Standard', 'Abundant'],
   protect: ['Off', 'On'],
@@ -124,6 +125,7 @@ const labels = {
   swing: 'Swing style',
   assist: 'Shot assistance',
   skill: 'AI difficulty',
+  pace: 'AI pace',
   intensity: 'Combat intensity',
   items: 'Power-ups',
   protect: 'Protected greens',
@@ -152,7 +154,7 @@ const fields = (o, keys) =>
         return `<label>Course seed<div class="row"><input data-pref="seed" maxlength="32" value="${esc(v)}" aria-label="Course seed">${btn('random', icon('shuffle'), 'iconBtn', 'Randomize seed')}</div></label>`
       const disabled =
         (o.mode === 4 && ['intensity', 'gun', 'interference', 'protect', 'items'].includes(key)) ||
-        (o.mode === 6 && ['rivals', 'skill'].includes(key)) ||
+        (o.mode === 6 && ['rivals', 'skill', 'pace'].includes(key)) ||
         (o.mode === 5 && ['items', 'interference'].includes(key))
       return `<label>${labels[key]}${
         arr
@@ -168,7 +170,7 @@ const fields = (o, keys) =>
     .join('')
 export function setup(o, i) {
   const keys = [
-    'mode theme seed holes rivals skill weather time swing',
+    'mode theme seed holes rivals skill pace weather time swing',
     'gun cart color intensity items interference protect damage assist',
   ][i]
   panel(
@@ -280,7 +282,7 @@ export function guide(i, keys) {
           k('strike') +
           ' fires, ' +
           k('recharge') +
-          ' recharges. Hit during SWING! to spoil a shot. Late hits cost more power and accuracy. Rivals can hit you too. Watch the warning or use a shield.',
+          ' recharges. Aim during SWING! Hit a leg to buckle a knee or an arm to twist the club. Late hits matter most. Rivals can do this to you too.',
       ],
       [
         'Power-ups',

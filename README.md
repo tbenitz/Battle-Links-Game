@@ -6,15 +6,25 @@ Take a drive, chase the ball in a golf cart and finish on the green while rival 
 
 ## Throw off a swing
 
-Press **G** at the first tee to draw the blaster and start the clock. Turn right toward Riley. Aim for the golfer during the amber **SWING!** countdown. Allow for projectile travel. A full swing gives you about 2.15 seconds, a putt about 1.72 seconds. The first rival tees off after roughly seven seconds.
+Press **G** at the first tee to draw the blaster and start the clock. Turn right toward Riley. Aim for the golfer during the amber **SWING!** countdown. Allow for projectile travel. For the biggest effect, land the hit just before contact. The stroke still counts, even on a tag.
 
-An early hit takes a little power off the shot. For the biggest effect, land the hit in the final half second of a rival’s swing. The ball starts away from the shooter and curves off line. A last-moment hit can cost up to 24% power and shift the launch angle by 8.5°. Only the strongest hit counts. Even a tag lets the shot go through and count once, with recovery starting at contact.
+- Hit a **leg** to buckle that knee. The golfer shifts weight onto the other foot and loses up to 35% power.
+- Hit an **arm or hand** to knock the club off plane. A late hit can change the start line by about 13° and add sidespin.
+- A **body hit** makes the golfer turn and brace, costing up to 24% power and 8.5° of accuracy.
 
 The same rules apply to you. A nearby rival can line up a blaster when you start charging. The amber warning shows who is aiming and when they will fire. A quick swing can beat the projectile. A shield blocks the hit. After a hit, look for the direction and power loss on screen.
 
 Teammates, protected greens and recovery immunity prevent swing interference. To contest putts, turn off **Protected greens** in Match Setup. Putts take a smaller penalty and have no added sidespin. After contact, hitting the golfer no longer changes the shot. The separate **Ball interference** setting governs direct ball deflections. Classic Golf and combat set to Off disable blasters.
 
-Later shots take about four to five seconds to set up. Rivals run at 5.15 m/s on ordinary ground, and their carts use 72% throttle. Shots and driving stay at normal speed while you compete. The game accelerates any remaining rivals after you finish a hole.
+## AI pace
+
+Choose **Match setup → Exhibition → AI pace**. Slow is the default. The setting affects setup, swing, running, cart speed and combat cooldowns. Your controls and ball flight stay at normal speed. The Royale ring and finish timeout scale with AI pace. Remaining golfers fast-forward once you finish.
+
+| Pace | First rival strikes | Full swing | Putt |
+| --- | --- | --- | --- |
+| Standard | 7–8 s | 2.2 s | 1.7 s |
+| Slow | 12–14 s | 4.0 s | 3.2 s |
+| Extra slow | 18–20 s | 5.6 s | 4.5 s |
 
 ## First round
 
@@ -53,6 +63,7 @@ The site loads directly from this repository. There is no build step, hosted gam
 
 - `src/physics.js` integrates ball flight, spin, cup contacts, ground friction, impacts and cart dynamics. Both player and AI use the same fixed 120 Hz simulation.
 - `src/match.js` and `src/battle.js` handle the golfers, vehicles, decisions, scoring, 12 tools and 34 pickups.
+- `src/impact.js` checks the path of each bolt against the animated golfer’s joint positions. Procedural balance, shoulder and wrist reactions blend into the captured swing and follow-through.
 - `src/world.js` and `src/land-*.js` generate the seeded terrain, landscaping, lighting, weather and landmarks. `src/map.js` uses a worker to draw the course from those terrain queries.
 - `src/models.js` and the model modules combine a textured, skinned golfer with procedural accessories. `src/tour.js` decodes the shared mesh and motion clips. Shoulder and hip rotations, stride, ankle lift and wrist paths come from captured movement. Inverse kinematics keeps the hands on the club. Putting uses a shorter procedural pendulum. The cart uses seven body panels authored with [BOB](https://github.com/Bndrwe/bob) in `assets/model-cart.pipe` and converted into the indexed mesh data in `assets/model-shell.js`.
 - `src/view.js` uses local Three.js modules. Auto prefers an available hardware WebGPU adapter and falls back to WebGL 2. Balanced and Low reduce GPU workload. Software rendering can be slow.

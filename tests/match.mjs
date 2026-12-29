@@ -33,7 +33,7 @@ test('three-hole exhibition goes from the tee to actual cups, including rival ca
     assert.equal(p.strokes, 0)
     assert(!m.started && !p.b.moving)
     m.press()
-    for (let frame = 0; frame < 170 * 120 && !m.complete; frame++) {
+    for (let frame = 0; frame < 170 * 120 * m.pace && !m.complete; frame++) {
       if (!p.done && !p.b.moving && p.swing < 0 && !p.down) {
         if (p.address) {
           if (!p.charging) m.press()
@@ -106,7 +106,7 @@ test('Royale closes the ring, cuts the weakest finisher and uses time for equal 
   m.begin(1)
   assert(m.players[3].done && m.players[3].out)
   m.started = true
-  m.time = 131
+  m.time = 131 * m.pace
   m.step(dt)
   assert(m.ring < 12 && m.me.missed)
 })
@@ -327,7 +327,7 @@ test('a real bolt spoils the queued drive without restarting the swing or moving
   m.toggle()
   tick(m, 4)
   assert.equal(r.charge, 0)
-  for (let i = 0; i < 600 && !r.pending; i++) m.step(dt)
+  for (let i = 0; i < 120 * 12 && !r.pending; i++) m.step(dt)
   assert(r.pending)
   const ball = { ...r.b },
     planned = { ...r.pending },
@@ -340,7 +340,7 @@ test('a real bolt spoils the queued drive without restarting the swing or moving
   assert.equal(r.strokes, 0)
   assert.deepEqual(r.b, ball)
   strike(m.c, ball, planned)
-  tick(m, 0.36)
+  tick(m, m.untilContact(r) + 0.04)
   assert(r.b.moving)
   assert.equal(r.strokes, 1)
   assert.equal(r.mishit, null)
@@ -406,7 +406,7 @@ test('backswing hits respect protected greens, shields, team rules and classic m
     m.impact(m.me, r, 0)
     assert(m.windingUp(r))
     assert.equal(!!r.mishit, rule === 'normal')
-    tick(m, 1.5)
+    tick(m, m.untilContact(r) + 0.04)
     assert.equal(r.strokes, 1)
   }
 })
@@ -429,7 +429,7 @@ test('a nearby rival draws, fires an actual bolt at the charging player and resu
   assert.equal(m.flightYaw, predicted.yaw)
   assert.equal(actor.gun, -1)
   assert.equal(m.threat, null)
-  tick(m, 12)
+  tick(m, m.untilContact(actor) + 0.04)
   assert.equal(actor.strokes, 1)
 })
 test('quick swings, cover, camouflage, shields, cooldown and disabled combat prevent counter fire', () => {
@@ -522,7 +522,7 @@ test('a tag or shockwave during either backswing lets the ball launch once befor
     assert.equal(p.down, 0)
     assert.equal(p.deflects, 0)
     assert(!p.b.moving && p.address && p.mishit)
-    tick(m, 1.1)
+    tick(m, id ? m.untilContact(p) + 0.04 : 1.1)
     assert(p.down > 0 && p.b.moving)
     assert.equal(p.strokes, 1)
     assert.equal(a.stats.tags, 1)
@@ -552,5 +552,57 @@ test('counter hits use arrival time during a released swing and a last-second sh
     tick(m, 0.1)
     assert.equal(p.strokes, 1)
     assert.equal(m.flightYaw === planned.yaw, shield)
+  }
+})
+
+test('rival pace lengthens setup and both swing phases without slowing the player', () => {
+  const timings = []
+  for (const pace of [0, 1, 2]) {
+    const m = match({ pace, rivals: 1, intensity: 0 }),
+      [p, r] = m.players
+    m.press()
+    tick(m, 0.65)
+    assert(Math.abs(p.charge - 0.5) < 0.01)
+    m.release()
+    tick(m, 0.31)
+    assert.equal(p.strokes, 1)
+    while (!r.charge && m.time < 20) m.step(dt)
+    assert(r.charge > 0)
+    const begin = m.time,
+      count = m.untilContact(r)
+    while (!r.pending && m.time < 24) m.step(dt)
+    assert(r.pending)
+    const top = m.time
+    while (!r.strokes && m.time < 27) m.step(dt)
+    assert.equal(r.strokes, 1)
+    assert(Math.abs(m.time - begin - count) < 0.02)
+    timings.push([begin, top - begin, m.time - top])
+  }
+  assert.equal(defaults.pace, 1)
+  for (let i = 0; i < 3; i++) {
+    assert(timings[1][i] > timings[0][i] * 1.8)
+    assert(timings[2][i] > timings[1][i] * 1.35)
+  }
+})
+test('the point of impact changes the power and direction tradeoff for either golfer', () => {
+  function sample(id, part, side) {
+    const m = match({ rivals: 1 }),
+      p = m.players[id],
+      a = m.players[1 - id]
+    m.animateShot(p, { club: 0, power: 1, yaw: 0, curve: 0, spin: 0 })
+    p.swing = 0.28
+    m.impact(a, p, 0, { part, side, vx: 1, vz: 0 })
+    assert.equal(p.reaction.side, side)
+    assert.equal(p.mishit.part, part)
+    assert.equal(p.strokes, 0)
+    return m.adjustedShot(p, p.pending)
+  }
+  for (const id of [0, 1]) {
+    const leg = sample(id, 'leg', 1),
+      arm = sample(id, 'arm', -1),
+      body = sample(id, 'body', 1)
+    assert(leg.power < body.power && body.power < arm.power)
+    assert(Math.abs(arm.yaw) > Math.abs(body.yaw) && Math.abs(body.yaw) > Math.abs(leg.yaw))
+    assert(Math.abs(arm.curve) > Math.abs(body.curve))
   }
 })

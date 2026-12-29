@@ -118,7 +118,7 @@ export class Match extends Arena {
         pending: null,
         mishit: null,
         tagAfter: null,
-        jolt: 0,
+        reaction: null,
         last: null,
         charging: false,
         timing: false,
@@ -136,7 +136,7 @@ export class Match extends Arena {
         finishWait: 0,
       })
       for (const k of timers) p[k] = 0
-      p.delay = i ? 4.8 + i * 1.45 + this.rand() * 0.85 : 0
+      p.delay = i ? (4.8 + i * 1.45 + this.rand() * 0.85) * this.pace : 0
       p.battleWait = 6 + this.rand() * 6
     }
     this.cars = this.players.filter((p) => !p.out).map((p) => p.cart)
@@ -166,7 +166,7 @@ export class Match extends Arena {
     if (!p.id) this.center()
     else {
       p.shot = null
-      p.delay = 3.6 + this.rand() * 1.4
+      p.delay = (3.6 + this.rand() * 1.4) * this.pace
     }
   }
   get target() {
@@ -232,7 +232,7 @@ export class Match extends Arena {
     p.charge = shot.power
     p.yaw = shot.yaw
     p.club = shot.club
-    this.emit('swing', p)
+    if (!p.id) this.emit('swing', p)
   }
   launch(p) {
     const hit = p.mishit,
@@ -488,7 +488,7 @@ export class Match extends Arena {
       this.c,
       v,
       {
-        gas: p.frozen ? 0 : p.id ? gas * 0.72 : gas,
+        gas: p.frozen ? 0 : p.id ? (gas * 0.72) / this.pace ** 0.75 : gas,
         turn,
         brake: brake || p.frozen,
         turbo: p.fx[11] || (this.chaos && k.sprint),
@@ -540,7 +540,7 @@ export class Match extends Arena {
     if (p.crouch && p.speed > 6 && !p.slide && !p.air) p.slide = 0.62
     const field = this.players.some((t) => t.fx[26] && !this.allied(t, p) && dist(t, p) < 12)
     const max =
-      (p.swim ? 3 : p.crouch ? 2 : p.id ? 5.15 : target || k.sprint ? 8.6 : 4.8) *
+      (p.swim ? 3 : p.crouch ? 2 : p.id ? 5.15 / this.pace ** 0.85 : target || k.sprint ? 8.6 : 4.8) *
       (p.fx[10] ? 1.6 : 1) *
       (ground === 'deep' ? 0.82 : 1) *
       (p.slow || field ? 0.48 : 1)
@@ -662,7 +662,10 @@ export class Match extends Arena {
     const actor = this.players
       .filter((p) => this.canCounter(p, wait) && this.clearShot(p, target))
       .sort((a, b) => dist(a, target) - dist(b, target))[0]
-    if (actor) this.threat = { actor, at: this.time + wait, drawn: false, fired: false }
+    if (actor) {
+      const part = ['body', 'leg', 'body', 'arm'][Math.floor(this.rand() * 4)]
+      this.threat = { actor, part, at: this.time + wait, drawn: false, fired: false }
+    }
   }
   counter(p) {
     const t = this.threat
@@ -691,14 +694,26 @@ export class Match extends Arena {
       p.gun = 0
       p.speed = p.vx = p.vz = 0
     }
-    const d = dist(p, target),
+    // Aim at the current joint. The bolt cannot follow a moving limb.
+    // Track the selected limb at 12 Hz and take a fresh sample at release.
+    if (!t.sampledAt || this.time - t.sampledAt >= 1 / 12 || remaining <= 0) {
+      t.zone = this.golferZones?.(this.me)
+        .filter((z) => z.part === t.part && z.aim)
+        .sort((a, b) => dist(p, a.b) - dist(p, b.b))[0]
+      t.sampledAt = this.time
+    }
+    const zone = t.zone
+    const aim = zone
+      ? { x: (zone.a.x + zone.b.x) / 2, y: (zone.a.y + zone.b.y) / 2, z: (zone.a.z + zone.b.z) / 2 }
+      : { ...target, y: target.y + 1.17 }
+    const d = dist(p, aim),
       flight = d / weapons[0][2]
-    p.yaw = yawTo(p, target)
-    p.pitch = Math.atan2(target.y - p.y - 0.28 + flight * flight, d)
+    p.yaw = yawTo(p, aim)
+    p.pitch = Math.atan2(aim.y - p.y - 1.45 + flight * flight, d)
     if (remaining <= 0) {
       if (this.clearShot(p, target)) this.shoot(p)
       t.fired = true
-      p.battleWait = this.intensity === 2 ? 4 : 8
+      p.battleWait = (this.intensity === 2 ? 4 : 8) * Math.sqrt(this.pace)
       this.nextCounter = this.time + p.battleWait
     }
     return true
@@ -719,7 +734,8 @@ export class Match extends Arena {
         p.yaw = p.shot.yaw
         p.club = p.shot.club
       }
-      p.charge = p.shot.power * clamp(1 - p.delay / this.windupTime(p), 0, 1)
+      const lift = clamp(1 - p.delay / this.windupTime(p), 0, 1)
+      p.charge = p.shot.power * lift * lift * (3 - 2 * lift)
       if (!p.delay) this.animateShot(p, p.shot)
       return
     }
@@ -746,7 +762,7 @@ export class Match extends Arena {
           p.gun = gun
           p.yaw = yawTo(p, rival)
           this.shoot(p, p.yaw, Math.atan2(rival.y - p.y - 0.32, dist(p, rival)))
-          p.battleWait = (this.intensity === 2 ? 3 : 6) + (p.style === 0 ? 0 : 3)
+          p.battleWait = ((this.intensity === 2 ? 3 : 6) + (p.style === 0 ? 0 : 3)) * Math.sqrt(this.pace)
         }
       }
       if (p.style === 4 && !p.detour && d > 25)
@@ -817,7 +833,7 @@ export class Match extends Arena {
     if (this.o.mode === 3)
       this.ring = Math.max(
         0,
-        this.hole.length + 50 - (Math.max(0, this.time - 25) * (this.hole.length + 50)) / 110,
+        this.hole.length + 50 - (Math.max(0, this.time / this.pace - 25) * (this.hole.length + 50)) / 110,
       )
     for (const p of this.players) {
       if (p.done) continue
@@ -839,7 +855,13 @@ export class Match extends Arena {
         if (!p.reload) p.energy = 100
       }
       if (p.swing >= 0) {
-        p.swing += dt * (p.id && p.pending ? 0.64 : p.club === 13 ? 1.32 : 1.08)
+        // Time the whoosh to the last third of a second before impact.
+        if (p.id && p.pending) {
+          const left = this.untilContact(p)
+          if (left > 0.32 && left - dt <= 0.32) this.emit('swing', p)
+        }
+        const rate = p.club === 13 ? 1.32 : 1.08
+        p.swing += dt * (p.id ? (p.pending ? 0.64 / this.pace : rate / Math.sqrt(this.pace)) : rate)
         if (p.swing >= 0.32 && p.pending) this.launch(p)
         if (p.swing >= 1) {
           p.swing = -1
@@ -864,7 +886,7 @@ export class Match extends Arena {
       if (
         p.id &&
         !p.done &&
-        ((p.strokes >= 18 && !b.moving) || (this.me.done && this.time - this.finishTime > 155))
+        ((p.strokes >= 18 && !b.moving) || (this.me.done && this.time - this.finishTime > 155 * this.pace))
       )
         this.finish(p, true)
     }

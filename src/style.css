@@ -834,6 +834,11 @@ th:not(:first-child) {
   background: #041926e6;
   z-index: 2;
 }
+/* Keep hit feedback clear of the swing countdown above the target. */
+#reticle:not([hidden]) + #notice {
+  top: auto;
+  bottom: 20%;
+}
 #prompt {
   font-size: 0.94em;
   white-space: nowrap;

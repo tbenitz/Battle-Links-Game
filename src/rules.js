@@ -163,6 +163,7 @@ export const defaults = {
   seed: 'Summit',
   rivals: 3,
   skill: 1,
+  pace: 1,
   intensity: 1,
   items: 1,
   gun: 0,

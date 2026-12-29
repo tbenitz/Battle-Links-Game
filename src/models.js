@@ -1,5 +1,6 @@
 // Articulated athletes and first-person tools. +Y up, -Z down the fairway.
 import * as T from 'three'
+import { response } from './impact.js'
 import { dress, swingCapture, strideCapture, hasTour } from './tour.js'
 import { Part, grp, V, black, steel, white, gold, pi, half, cloth, rubber } from './modelMesh.js'
 import { phase, glove, lengthOf, hold } from './modelKit.js'
@@ -12,12 +13,6 @@ const ink = 0x222934
 const mix = T.MathUtils.lerp,
   sat = (x) => Math.min(1, Math.max(0, x))
 const smooth = (x) => sat(x) ** 2 * (3 - 2 * sat(x))
-// Let the wrists recoil while keeping the club head at the ball at impact.
-function recoil(state) {
-  if (!state.flinch) return 0
-  const gripFreedom = smooth(Math.abs(state.swing - 0.32) / 0.13)
-  return Math.sin((pi * state.flinch) / 0.42) * state.jolt * gripFreedom
-}
 const signs = [-1, 1]
 const up = V(0, 1, 0),
   down = V(0, -1, 0)
@@ -475,8 +470,7 @@ export function makeGolfer(c = 0x04a87a, index = 0) {
           align *
           (swing < 0 ? 1 : 1 - smooth((swing - 0.74) / 0.26))
         : 0
-    const kick = recoil(state),
-      knock = Math.abs(kick)
+    const reaction = response(state)
     function rotation(clip, j, bend) {
       const axis = clip[7 + j].clone().sub(clip[j]).normalize()
       return new T.Quaternion().setFromEuler(
@@ -501,9 +495,27 @@ export function makeGolfer(c = 0x04a87a, index = 0) {
       )
       head.quaternion.slerp(body.quaternion.clone().invert().multiply(gaze), weight * 0.87)
     }
-    body.rotation.x += knock * 0.26
-    body.position.x -= kick * 0.075
-    body.position.y -= knock * 0.055
+    // Look down the fairway, settle the hips and waggle the club before takeaway.
+    const setup = state.setupTime || 0
+    const settle = align * smooth(setup / 0.5)
+    if (settle) {
+      const glance = settle * smooth((setup - 1.1) / 0.54) * smooth((3.1 - setup) / 0.6)
+      head.rotateY(0.84 * glance)
+      head.rotateX(0.32 * glance)
+      body.position.z += 0.018 * settle * Math.sin(setup * 2.7)
+      body.position.y += 0.016 * glance
+      body.rotateY(0.075 * glance)
+    }
+    if (reaction) {
+      // Transfer weight before solving the knees. The supporting ankle stays planted.
+      body.position.add(V(reaction.push, -reaction.sink, reaction.shift))
+      hipsQ.premultiply(new T.Quaternion().setFromAxisAngle(V(1, 0, 0), reaction.roll * 0.54))
+      body.rotateOnWorldAxis(V(1, 0, 0), reaction.roll)
+      body.rotateOnWorldAxis(up, reaction.twist)
+      body.rotateX(-reaction.duck)
+      head.rotation.x += reaction.duck * 0.56
+      head.rotation.y -= reaction.twist * 0.55
+    }
     carried.visible = !drive && align < 0.35 && !slide && !shooting && stride > 0.17
     kit.visible = !drive && !celebrate && !stun
     hold(kit, gun, club)
@@ -527,9 +539,16 @@ export function makeGolfer(c = 0x04a87a, index = 0) {
         'XYZ',
       )
     }
-    if (knock) {
-      grip.position.y += 0.075 * knock
-      grip.rotation.y += 0.26 * kick
+    if (settle) {
+      const waggle = Math.sin(setup * 6.2) * settle * (putt ? 0.026 : 0.074)
+      grip.rotation.x += waggle
+      grip.position.y += Math.abs(waggle) * 0.17
+    }
+    if (reaction) {
+      grip.position.y += reaction.lift
+      grip.position.z += reaction.sway
+      grip.rotateOnWorldAxis(up, reaction.jerk)
+      grip.rotateX(-reaction.jerk * 0.55)
     }
     if (shooting) {
       grip.position.set(0.141, y + 0.325, -0.384 + 0.066 * fire)
@@ -566,6 +585,12 @@ export function makeGolfer(c = 0x04a87a, index = 0) {
         foot.lerp(ankle, stride)
       }
       if (weight) foot.lerp(stroke[i * 7 + 2], weight * 0.92)
+      const struck = reaction?.side === s
+      if (struck && reaction.step) {
+        foot.y += 0.089 * reaction.step
+        foot.z += 0.094 * s * reaction.step
+        foot.x -= 0.065 * reaction.step
+      }
       L.foot.position.copy(foot)
       L.foot.rotation.set(-0.39 * Math.max(0, swingLeg), -half * align - 0.08 * s, 0, 'YXZ')
       let kneePole = V(0.11 * s, 0, -1).applyAxisAngle(up, -half * align)
@@ -577,6 +602,10 @@ export function makeGolfer(c = 0x04a87a, index = 0) {
       } else if (gait) {
         const toe = gait[i * 7 + 3].clone().sub(gait[i * 7 + 2])
         L.foot.rotation.x = T.MathUtils.clamp(Math.atan2(toe.y, -toe.z) + 0.37, -1, 0.42) * stride
+      }
+      if (struck && reaction.brace) {
+        kneePole.z -= s * 0.85 * reaction.brace
+        L.foot.rotation.y += s * 0.28 * reaction.step
       }
       solve(L, hip, foot, kneePole, skinPose ? 0.437 : 0.419, skinPose ? 0.451 : 0.428)
       const shoulder = V(s * 0.191, skinPose ? 0.47 : 0.422, -0.015)
@@ -623,10 +652,47 @@ export function makeGolfer(c = 0x04a87a, index = 0) {
             .normalize(),
           stride * 0.78,
         )
+      if (struck && reaction.elbow) {
+        pole.z += s * 1.06 * reaction.elbow
+        pole.y += 0.54 * reaction.elbow
+      }
       wrists.push(wrist)
       solve(A, shoulder, wrist, pole, skinPose ? 0.266 : 0.296, skinPose ? 0.279 : 0.284)
     }
-    skinPose?.(hipsQ, wrists)
+    if (!state.probe) skinPose?.(hipsQ, wrists)
+  }
+  // Sample the same solved joints as the skinned mesh at the physics tick.
+  // Only nearby bolts and aiming rivals need this. No animation clock advances here.
+  root.userData.hitZones = (p, time) => {
+    root.userData.pose({ ...p, time, dt: 0, distance: 0, probe: true })
+    const world = (point) => point.clone().add(actor.position).applyAxisAngle(up, p.yaw).add(p)
+    const zones = []
+    const add = (part, side, a, b, radius, aim = false) =>
+      zones.push({ part, side, a: world(a), b: world(b), radius, aim })
+    const neck = head.position.clone().applyQuaternion(body.quaternion).add(body.position)
+    const crown = V(0, 0.17, -0.04)
+      .applyQuaternion(head.quaternion)
+      .applyQuaternion(body.quaternion)
+      .add(neck)
+    add('body', 0, body.position, body.position.clone().lerp(neck, 0.8), 0.168, true)
+    add('head', 0, neck, crown, 0.111)
+    for (let i = 0; i < 2; i++) {
+      const L = legs[i],
+        A = arms[i],
+        s = signs[i]
+      add('leg', s, L.a.position, L.b.position, 0.094)
+      add('leg', s, L.b.position, L.foot.position, 0.068, true)
+      add(
+        'leg',
+        s,
+        L.foot.position,
+        V(0, -0.03, -0.12).applyQuaternion(L.foot.quaternion).add(L.foot.position),
+        0.066,
+      )
+      add('arm', s, A.a.position, A.b.position, 0.071)
+      add('arm', s, A.b.position, A.hand.position, 0.058, true)
+    }
+    return zones
   }
   root.userData.pose({ address: true })
   return root
@@ -724,9 +790,12 @@ export function makeHands(c = 0x00aa86) {
         new T.Euler(0.51 * (1 - Math.cos(a)), a * 0.87, -a * 0.34, 'YXZ'),
       )
       grip.quaternion.premultiply(plane)
-      const kick = recoil(state)
-      grip.position.x -= 0.04 * kick
-      grip.rotation.y += 0.16 * kick
+      const reaction = response(state)
+      if (reaction) {
+        grip.position.x -= reaction.sway * 0.74
+        grip.position.y += reaction.lift * 0.63
+        grip.rotateY(reaction.jerk * 0.88)
+      }
       grip.position.lerp(V(0.291, -0.277 + bounce - drop, -0.546), travel)
       grip.quaternion.slerp(new T.Quaternion().setFromEuler(new T.Euler(2.15, 0, 0.084)), travel)
       grip.scale.set(1, mix(1.068 / shaft, 1, travel), 1)

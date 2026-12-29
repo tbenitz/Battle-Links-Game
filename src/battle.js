@@ -1,5 +1,6 @@
 import { dist, yawTo, clamp, weapons, powers } from './rules.js'
 import { ballAt } from './physics.js'
+import { firstContact } from './impact.js'
 
 // Effects live on the golfer. Durations count down on the match clock.
 export class Arena {
@@ -7,6 +8,8 @@ export class Arena {
     this.c = c
     this.o = options
     this.audio = audio
+    // Scale only the rivals' play. Player controls and ball physics stay real time.
+    this.pace = [1, 1.85, 2.6][options.pace] ?? 1.85
     this.classic = options.mode === 4
     this.intensity = this.classic ? 0 : options.intensity
     this.chaos = options.mode === 5
@@ -145,9 +148,12 @@ export class Arena {
     )
   }
   windupTime(p) {
-    return p.club === 13 ? 1.22 : 1.65
+    return (p.club === 13 ? 1.22 : 1.65) * this.pace
   }
-  disturb(a, p) {
+  untilContact(p) {
+    return this.pace * 0.5 * (p.pending ? 1 - p.swing / 0.32 : 1) + (p.pending ? 0 : p.delay)
+  }
+  disturb(a, p, contact) {
     // Use the phase at the time the projectile arrives, even if power was
     // locked earlier. A later, more disruptive hit replaces the first one.
     const down = !!p.pending
@@ -156,12 +162,24 @@ export class Arena {
     if (p.mishit && p.mishit.severity >= severity) return
     const from = this.torso(a),
       to = this.torso(p)
-    const lateral = (from.x - to.x) * Math.cos(p.yaw) - (from.z - to.z) * Math.sin(p.yaw)
-    const direction = lateral >= 0 ? 1 : -1
+    const vx = contact?.vx ?? to.x - from.x,
+      vz = contact?.vz ?? to.z - from.z
+    const len = Math.hypot(vx, vz) || 1
+    const dx = (vx * Math.cos(p.yaw) - vz * Math.sin(p.yaw)) / len
+    const dz = (vx * Math.sin(p.yaw) + vz * Math.cos(p.yaw)) / len
+    const direction = dx <= 0 ? 1 : -1
+    const part = contact?.part ?? 'body',
+      side = contact?.side || Math.sign(dz) || 1
+    const leg = part === 'leg',
+      arm = part === 'arm'
+    // A buckled knee costs drive through the ground. A glancing blow
+    // to the swing plane twists the club face and adds side spin.
+    const powerScale = leg ? 1.45 : arm ? 0.84 : 1
+    const angleScale = leg ? 0.68 : arm ? 1.55 : 1
     const putt = p.club === 13
     const factor = putt ? (this.intensity === 1 ? 0.32 : 0.54) : 1
-    const loss = Math.round((down ? 12 + 12 * progress : 4 + 8 * progress) * factor)
-    const degrees = (direction * Math.round(85 * severity ** 1.5 * factor)) / 10
+    const loss = Math.round((down ? 12 + 12 * progress : 4 + 8 * progress) * factor * powerScale)
+    const degrees = (direction * Math.round(85 * severity ** 1.5 * factor * angleScale)) / 10
     const phase = down
       ? progress > 0.68
         ? 'Late hit'
@@ -169,7 +187,10 @@ export class Arena {
       : progress > 0.84
         ? 'At the top'
         : 'Backswing'
+    const feedback = leg ? 'Knee buckled' : arm ? 'Arm hit' : part === 'head' ? 'Head hit' : 'Body hit'
     const text =
+      feedback +
+      ' · ' +
       phase +
       ' · ' +
       Math.abs(degrees).toFixed(1) +
@@ -182,12 +203,14 @@ export class Arena {
       severity,
       loss,
       degrees,
-      curve: putt ? 0 : -direction * 0.54 * severity ** 2,
+      part,
+      side,
+      curve: putt ? 0 : -direction * 0.54 * severity ** 2 * angleScale,
       text,
       by: a.id,
     }
-    p.flinch = 0.42
-    p.jolt = direction * severity
+    p.flinch = leg ? 1.16 : 0.89
+    p.reaction = { part, side, dx, dz, severity, duration: p.flinch }
     if (!a.id || !p.id) this.toast((p.id ? p.name : a.name) + ' · ' + text, 2.5)
   }
   adjustedShot(p, shot) {
@@ -215,7 +238,7 @@ export class Arena {
     }
     if (!p.id) this.toast('Tagged by ' + a.name + '  ·  Recovering', 1.6)
   }
-  impact(a, p, k) {
+  impact(a, p, k, contact = null) {
     if (!this.intensity || this.safe(p) || this.allied(a, p) || p.hitBy[a.id] > this.time) return
     p.hitBy[a.id] = this.time + (this.intensity === 1 ? 1.4 : 0.58)
     const swinging = this.windingUp(p)
@@ -235,10 +258,10 @@ export class Arena {
     }
     if (k === 6 && !swinging && !p.fx[20]) p.frozen = 1.35 * factor
     if (k === 8 && !p.fx[18]) p.fx[48] = 4 * factor
-    this.burst(p, weapons[k][6])
+    if (!contact) this.burst(p, weapons[k][6])
     this.emit('hit', p)
     if (swinging) {
-      this.disturb(a, p)
+      this.disturb(a, p, contact)
       // Even a tag must let the affected ball leave the club first.
       if (p.health <= 0) {
         p.health = 0
@@ -331,9 +354,10 @@ export class Arena {
       let vx = -Math.sin(yaw) * Math.cos(pitch),
         vz = -Math.cos(yaw) * Math.cos(pitch),
         vy = Math.sin(pitch)
+      const height = p.id ? 1.45 : p.slide ? 0.87 : p.crouch ? 1.08 : 1.62
       this.shots.push({
         x: p.x + vx * 0.6,
-        y: p.y + (p.crouch ? 1 : 1.45) + vy * 0.6,
+        y: p.y + height + vy * 0.6,
         z: p.z + vz * 0.6,
         vx: vx * speed,
         vy: vy * speed,
@@ -350,7 +374,8 @@ export class Arena {
     for (let a of [this.flashes, this.decoys])
       for (let i = a.length - 1; i >= 0; i--) if ((a[i].life -= dt) <= 0) a.splice(i, 1)
     for (let i = this.shots.length - 1; i >= 0; i--) {
-      const s = this.shots[i]
+      const s = this.shots[i],
+        start = { x: s.x, y: s.y, z: s.z }
       s.x += s.vx * dt
       s.z += s.vz * dt
       s.y += s.vy * dt
@@ -366,11 +391,19 @@ export class Arena {
       for (const p of this.players)
         if (!this.allied(s.owner, p) && !p.done) {
           if (this.rule && dist(s, p.b) < 1 && Math.abs(s.y - p.b.y) < 1) this.deflect(p, s, s.k)
-          if (dist(s, this.torso(p)) < (p.drive ? 1.5 : 0.57) && s.y - p.y < 2 && s.y >= p.y - 0.1) {
-            this.impact(s.owner, p, s.k)
-            s.life = 0
-            break
-          }
+          let contact = null
+          if (this.golferZones && this.windingUp(p)) {
+            if (dist(s, p) > 2.3 + Math.hypot(s.vx, s.vz) * dt) continue
+            contact = firstContact(start, s, this.golferZones(p))
+            if (!contact) continue
+            contact.vx = s.vx
+            contact.vz = s.vz
+            Object.assign(s, contact.point)
+          } else if (dist(s, this.torso(p)) >= (p.drive ? 1.5 : 0.57) || s.y - p.y >= 2 || s.y < p.y - 0.1)
+            continue
+          this.impact(s.owner, p, s.k, contact)
+          s.life = 0
+          break
         }
       for (const d of this.decoys)
         if (!this.allied(s.owner, d.owner) && dist(s, d) < 0.9) {
@@ -378,7 +411,7 @@ export class Arena {
           d.life = 0
         }
       if (s.life <= 0) {
-        this.burst(s, s.color, 0.6)
+        this.flashes.push({ x: s.x, y: s.y, z: s.z, color: s.color, size: 0.19, life: 0.27 })
         this.shots.splice(i, 1)
       }
     }

@@ -130,10 +130,10 @@ export function hud(g, view, keys) {
                   : other.address && gun
                     ? 'Aiming'
                     : ''
-        const untilContact = other.pending ? (0.32 - other.swing) / 0.64 : other.delay + 0.5
+        const untilContact = g.untilContact(other)
         const detail = vulnerable
           ? '<b class="window">' +
-            (other.mishit ? 'MISHIT ' : 'SWING! ') +
+            (other.mishit ? other.mishit.part.toUpperCase() + ' HIT ' : 'SWING! ') +
             Math.max(0.1, untilContact).toFixed(1) +
             's</b>'
           : cue
