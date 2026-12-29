@@ -75,7 +75,9 @@ export class Arena {
       p.last = null
       if (!p.id) {
         this.lastPath = []
-        p.address = false
+        p.address = p.charging = p.timing = false
+        p.charge = 0
+        p.mishit = null
         this.recommend()
       }
     } else if (id === 14) {
@@ -93,6 +95,7 @@ export class Arena {
         charging: false,
         timing: false,
         charge: 0,
+        mishit: null,
       })
     } else if (id === 17) this.decoy(p)
     else if (id === 25) p.energy = 100
@@ -115,6 +118,7 @@ export class Arena {
   safe(p) {
     return (
       p.done ||
+      p.tagAfter != null ||
       p.down > 0 ||
       (!p.id && this.follow > 0 && this.intensity === 1) ||
       p.fx[15] > 0 ||
@@ -127,22 +131,101 @@ export class Arena {
   }
   // At address the simulation origin is the ball. Aim at the golfer's chest.
   torso(p) {
-    if (!p.address || p.drive) return p
+    if (!p.address || p.drive || p.gun >= 0) return p
     return { x: p.x - 0.61 * Math.cos(p.yaw), y: p.y, z: p.z + 0.61 * Math.sin(p.yaw) }
   }
   windingUp(p) {
-    return !!(p.id && p.address && !p.done && !p.down && !p.b.moving && (p.charge > 0 || p.pending))
+    return !!(
+      p.address &&
+      p.gun < 0 &&
+      !p.done &&
+      !p.down &&
+      !p.b.moving &&
+      (p.charging || p.timing || p.pending || (p.id && p.charge > 0))
+    )
+  }
+  windupTime(p) {
+    return p.club === 13 ? 1.22 : 1.65
+  }
+  disturb(a, p) {
+    // Use the phase at the time the projectile arrives, even if power was
+    // locked earlier. A later, more disruptive hit replaces the first one.
+    const down = !!p.pending
+    const progress = clamp(down ? p.swing / 0.32 : p.id ? 1 - p.delay / this.windupTime(p) : p.charge, 0, 1)
+    const severity = down ? 0.5 + 0.5 * progress : 0.12 + 0.38 * progress
+    if (p.mishit && p.mishit.severity >= severity) return
+    const from = this.torso(a),
+      to = this.torso(p)
+    const lateral = (from.x - to.x) * Math.cos(p.yaw) - (from.z - to.z) * Math.sin(p.yaw)
+    const direction = lateral >= 0 ? 1 : -1
+    const putt = p.club === 13
+    const factor = putt ? (this.intensity === 1 ? 0.32 : 0.54) : 1
+    const loss = Math.round((down ? 12 + 12 * progress : 4 + 8 * progress) * factor)
+    const degrees = (direction * Math.round(85 * severity ** 1.5 * factor)) / 10
+    const phase = down
+      ? progress > 0.68
+        ? 'Late hit'
+        : 'Downswing'
+      : progress > 0.84
+        ? 'At the top'
+        : 'Backswing'
+    const text =
+      phase +
+      ' · ' +
+      Math.abs(degrees).toFixed(1) +
+      '° ' +
+      (direction > 0 ? 'left' : 'right') +
+      ' · −' +
+      loss +
+      '% power'
+    p.mishit = {
+      severity,
+      loss,
+      degrees,
+      curve: putt ? 0 : -direction * 0.54 * severity ** 2,
+      text,
+      by: a.id,
+    }
+    p.flinch = 0.42
+    p.jolt = direction * severity
+    if (!a.id || !p.id) this.toast((p.id ? p.name : a.name) + ' · ' + text, 2.5)
+  }
+  adjustedShot(p, shot) {
+    const hit = p.mishit
+    if (!hit) return { ...shot }
+    return {
+      ...shot,
+      power: shot.power * (1 - hit.loss / 100),
+      yaw: shot.yaw + (hit.degrees * Math.PI) / 180,
+      curve: clamp((shot.curve || 0) + hit.curve, -1.5, 1.5),
+    }
+  }
+  tag(a, p) {
+    p.tagAfter = null
+    a.stats.tags++
+    p.down = p.fx[19] ? 0.5 : 1.7
+    p.drive = p.auto = p.address = p.charging = p.timing = false
+    p.pending = p.mishit = null
+    p.charge = 0
+    p.swing = -1
+    if (p.bag.length) this.loot(p.x, p.z, p.bag.pop())
+    if (!a.id) {
+      this.emit('tag')
+      this.toast('Tagged  ·  ' + p.name)
+    }
+    if (!p.id) this.toast('Tagged by ' + a.name + '  ·  Recovering', 1.6)
   }
   impact(a, p, k) {
     if (!this.intensity || this.safe(p) || this.allied(a, p) || p.hitBy[a.id] > this.time) return
     p.hitBy[a.id] = this.time + (this.intensity === 1 ? 1.4 : 0.58)
+    const swinging = this.windingUp(p)
     const putt = p.address && p.club === 13,
       factor = putt ? 0.33 : 1
     p.health -= weapons[k][5] * factor
     p.hit = 0.25
     if (k === 3 && !p.fx[20]) p.slow = 3 * factor
     if (k === 4) p.paint = 1.8 * factor
-    if (k === 5) {
+    if (k === 5 && !swinging) {
       let y = yawTo(a, p),
         speed = (a.fx[23] ? 26 : 15) * factor
       p.vx -= Math.sin(y) * speed
@@ -150,44 +233,32 @@ export class Arena {
       p.vy = 4 * factor
       if (p.drive) p.cart.speed *= -0.4
     }
-    if (k === 6 && !p.fx[20]) p.frozen = 1.35 * factor
+    if (k === 6 && !swinging && !p.fx[20]) p.frozen = 1.35 * factor
     if (k === 8 && !p.fx[18]) p.fx[48] = 4 * factor
     this.burst(p, weapons[k][6])
     this.emit('hit', p)
-    if (this.windingUp(p)) {
-      // Cancel only uncommitted shots. No stroke, saved lie or power-up is consumed.
-      p.brokenPower = p.charge * (p.pending ? Math.cos(((p.swing / 0.32) * Math.PI) / 2) : 1)
-      p.pending = p.shot = null
-      p.swing = -1
-      p.charge = 0
-      p.flinch = 0.95
-      p.delay = 4.15
-      if (!a.id) this.toast('Swing interrupted  ·  ' + p.name, 2)
-    } else if (!a.id) this.toast('Hit  ·  ' + p.name, 1)
-    if (!p.id) this.toast(a.name + '  ·  ' + weapons[k][0], 1.3)
-    if (p.health <= 0) {
-      a.stats.tags++
-      p.down = p.fx[19] ? 0.5 : 1.7
-      p.drive = false
-      p.auto = false
-      p.address = false
-      p.pending = null
-      p.charge = 0
-      p.swing = -1
-      p.charging = false
-      p.timing = false
-      if (p.bag.length) this.loot(p.x, p.z, p.bag.pop())
-      if (!a.id) {
-        this.emit('tag')
-        this.toast('Tagged  ·  ' + p.name)
+    if (swinging) {
+      this.disturb(a, p)
+      // Even a tag must let the affected ball leave the club first.
+      if (p.health <= 0) {
+        p.health = 0
+        p.tagAfter = a.id
+        if (!p.id && !p.pending) {
+          p.charging = false
+          this.queue(p.timing ? p.timingValue : 0)
+        }
       }
-      if (!p.id) this.toast('Tagged by ' + a.name + '  ·  Recovering', 1.6)
+      return
     }
+    if (!a.id) this.toast('Hit  ·  ' + p.name, 1)
+    if (!p.id) this.toast(a.name + '  ·  ' + weapons[k][0], 1.3)
+    if (p.health <= 0) this.tag(a, p)
   }
   deflect(p, at, k) {
     const b = p.b
     if (
       !this.rule ||
+      this.windingUp(p) ||
       b.holed ||
       p.fx[32] ||
       p.deflects >= 2 ||
@@ -222,6 +293,7 @@ export class Arena {
       !this.intensity ||
       k < 0 ||
       p.down ||
+      p.frozen ||
       p.done ||
       p.fx[48] ||
       p.cd > 0 ||

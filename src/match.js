@@ -1,4 +1,4 @@
-import { dist, clamp, yawTo, wrap, colors, names, term, styles } from './rules.js'
+import { weapons, dist, clamp, yawTo, wrap, colors, names, term, styles } from './rules.js'
 import { ballAt, plan, stepBall, strike, newCart, stepCart } from './physics.js'
 import { stream } from './land-course.js'
 import { Arena } from './battle.js'
@@ -51,6 +51,8 @@ export class Match extends Arena {
     this.time = 0
     this.started = false
     this.fast = false
+    this.threat = null
+    this.nextCounter = 0
     this.complete = false
     this.rand = stream(this.c.seed + 'match' + index)
     this.until = 0
@@ -114,6 +116,9 @@ export class Match extends Arena {
         slide: 0,
         stuck: 0,
         pending: null,
+        mishit: null,
+        tagAfter: null,
+        jolt: 0,
         last: null,
         charging: false,
         timing: false,
@@ -151,6 +156,7 @@ export class Match extends Arena {
   }
   address(p) {
     p.address = true
+    p.mishit = null
     p.auto = false
     p.vx = p.vz = p.speed = 0
     p.x = p.b.x
@@ -186,7 +192,10 @@ export class Match extends Arena {
       this.queue(this.o.swing === 1 ? p.timingValue : p.timingValue * 1.25)
       return
     }
+    if (p.charging) return
+    p.mishit = null
     p.charging = true
+    this.planCounter()
     p.charge = 0
   }
   release() {
@@ -194,6 +203,7 @@ export class Match extends Arena {
     if (!p.charging || !p.address) return
     p.charging = false
     if (p.charge < 0.015) {
+      p.mishit = null
       p.charge = 0
       return
     }
@@ -225,7 +235,8 @@ export class Match extends Arena {
     this.emit('swing', p)
   }
   launch(p) {
-    const s = p.pending,
+    const hit = p.mishit,
+      s = this.adjustedShot(p, p.pending),
       b = p.b,
       f = p.fx
     p.last = { x: b.x, z: b.z, strokes: p.strokes, stats: { ...p.stats } }
@@ -238,6 +249,7 @@ export class Match extends Arena {
     for (let n of [0, 1, 2, 3, 4, 5, 6, 9]) delete f[n]
     strike(this.c, b, s)
     p.strokes++
+    p.mishit = null
     p.pending = null
     p.charge = 0
     p.lastClub = s.club
@@ -247,9 +259,15 @@ export class Match extends Arena {
     if (!p.id) {
       this.lastPath = [{ x: b.x, y: b.y, z: b.z }]
       this.follow = 1
-      this.until = 0
+      if (!hit) this.until = 0
       this.flightYaw = s.yaw
       this.shotDistance = 0
+    }
+    const tagged = p.tagAfter != null
+    if (tagged) this.tag(this.players[p.tagAfter], p)
+    if (hit && (!p.id || hit.by === this.me.id)) {
+      const who = p.id ? p.name : this.players[hit.by].name
+      this.toast((tagged ? 'Tagged · ' : '') + who + ' · ' + hit.text, 2.5)
     }
   }
   settle(p) {
@@ -308,7 +326,9 @@ export class Match extends Arena {
   finish(p, dnf = false) {
     if (p.done) return
     p.done = true
+    if (this.threat?.actor === p) this.threat = null
     p.swing = -1
+    p.mishit = p.tagAfter = null
     p.pending = null
     p.end = this.time
     p.place = dnf ? 0 : ++this.finishers
@@ -441,6 +461,7 @@ export class Match extends Arena {
     p.gun = p.gun < 0 ? p.weapon : -1
     p.charging = p.timing = false
     p.charge = 0
+    p.mishit = null
     p.address = false
     p.pitch = -0.04
   }
@@ -512,6 +533,7 @@ export class Match extends Arena {
     if (p.address && (r || f || k.jump || Math.hypot(p.vx, p.vz) > 2)) {
       p.address = false
       p.charging = p.timing = false
+      p.mishit = null
       p.charge = 0
     }
     p.crouch = k.crouch
@@ -579,6 +601,108 @@ export class Match extends Arena {
     )
       this.address(p)
   }
+  // One nearby opponent can draw a sidearm. It must have time to holster
+  // before its own backswing, and the projectile still has to reach the player.
+  canCounter(p, wait) {
+    return (
+      !this.allied(p, this.me) &&
+      !p.done &&
+      !p.down &&
+      !p.frozen &&
+      !p.drive &&
+      !p.b.moving &&
+      !p.cd &&
+      !p.fire &&
+      !p.reload &&
+      !p.fx[48] &&
+      !p.hit &&
+      !p.grace &&
+      !p.swim &&
+      !p.air &&
+      p.swing < 0 &&
+      !p.pending &&
+      !p.charge &&
+      p.energy >= weapons[0][4] &&
+      (!p.strokes || !p.battleWait) &&
+      (!p.address || p.delay > this.windupTime(p) + wait + 0.4) &&
+      !(this.o.protect && this.c.surface(p.x, p.z) === 'green')
+    )
+  }
+  clearShot(p, target) {
+    const dx = target.x - p.x,
+      dz = target.z - p.z,
+      d = Math.hypot(dx, dz)
+    if (d < 0.8 || d > (this.intensity === 2 ? 40 : 27)) return false
+    for (const o of this.blocks) {
+      const t = clamp(((o.x - p.x) * dx + (o.z - p.z) * dz) / (d * d), 0, 1)
+      if (
+        Math.hypot(o.x - p.x - dx * t, o.z - p.z - dz * t) < o.r &&
+        this.c.height(o.x, o.z) + o.h > p.y + 1.45 + (target.y - p.y - 0.28) * t
+      )
+        return false
+    }
+    for (let i = 1; i < d; i++) {
+      const t = i / d
+      if (this.c.height(p.x + dx * t, p.z + dz * t) > p.y + 1.35 + (target.y - p.y - 0.28) * t) return false
+    }
+    return true
+  }
+  planCounter() {
+    if (
+      !this.intensity ||
+      this.threat ||
+      this.time < this.nextCounter ||
+      this.safe(this.me) ||
+      this.me.fx[16]
+    )
+      return
+    // A full-power swing may get hit on the way up or just before contact.
+    const wait = (this.intensity === 2 ? 0.5 : 0.9) + this.rand() * 0.62 + (1 - this.o.skill) * 0.1
+    const target = this.torso(this.me)
+    const actor = this.players
+      .filter((p) => this.canCounter(p, wait) && this.clearShot(p, target))
+      .sort((a, b) => dist(a, target) - dist(b, target))[0]
+    if (actor) this.threat = { actor, at: this.time + wait, drawn: false, fired: false }
+  }
+  counter(p) {
+    const t = this.threat
+    if (t?.actor !== p) return false
+    const remaining = t.at - this.time,
+      target = this.torso(this.me)
+    if (t.fired && p.fire && !p.down && !p.done) return true
+    if (
+      t.fired ||
+      !this.windingUp(this.me) ||
+      this.safe(this.me) ||
+      this.me.fx[16] ||
+      !this.canCounter(p, remaining)
+    ) {
+      if (t.drawn) {
+        p.gun = -1
+        p.yaw = p.shot?.yaw ?? t.yaw
+        p.pitch = t.pitch
+      }
+      this.threat = null
+      return false
+    }
+    if (remaining > 0.42) return false
+    if (!t.drawn) {
+      Object.assign(t, { drawn: true, yaw: p.yaw, pitch: p.pitch })
+      p.gun = 0
+      p.speed = p.vx = p.vz = 0
+    }
+    const d = dist(p, target),
+      flight = d / weapons[0][2]
+    p.yaw = yawTo(p, target)
+    p.pitch = Math.atan2(target.y - p.y - 0.28 + flight * flight, d)
+    if (remaining <= 0) {
+      if (this.clearShot(p, target)) this.shoot(p)
+      t.fired = true
+      p.battleWait = this.intensity === 2 ? 4 : 8
+      this.nextCounter = this.time + p.battleWait
+    }
+    return true
+  }
   // Rival decisions are evaluated at a lower rate than ball and vehicle dynamics.
   cpu(p, dt) {
     if (p.b.moving || p.swing >= 0 || p.pending || p.frozen) return
@@ -595,7 +719,7 @@ export class Match extends Arena {
         p.yaw = p.shot.yaw
         p.club = p.shot.club
       }
-      p.charge = p.shot.power * clamp(1 - p.delay / (p.club === 13 ? 1.22 : 1.65), 0, 1)
+      p.charge = p.shot.power * clamp(1 - p.delay / this.windupTime(p), 0, 1)
       if (!p.delay) this.animateShot(p, p.shot)
       return
     }
@@ -731,9 +855,10 @@ export class Match extends Arena {
         }
         if (!b.moving) this.settle(p)
       }
+      const countering = p.id && this.counter(p)
       if (!p.done && !p.down) {
-        if (p.id) this.cpu(p, dt)
-        else this.human(p, k, dt)
+        if (!p.id) this.human(p, k, dt)
+        else if (!countering) this.cpu(p, dt)
         this.collect(p)
       }
       if (

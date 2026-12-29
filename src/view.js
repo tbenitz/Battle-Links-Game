@@ -392,15 +392,19 @@ class View {
     this.nextPreview = this.elapsed + 0.075
     const clone = ballAt(g.c, b.x, b.z),
       power = p.charging || p.timing ? p.charge : g.target
-    strike(g.c, clone, {
-      yaw: p.yaw,
-      power,
-      club: p.club,
-      spin: p.spin,
-      curve: p.curve,
-      calm: !!p.fx[2],
-      boost: p.club === 13 ? 1 : (p.fx[0] ? 1.25 : 1) * (g.chaos ? 1.14 : 1),
-    })
+    strike(
+      g.c,
+      clone,
+      g.adjustedShot(p, {
+        yaw: p.yaw,
+        power,
+        club: p.club,
+        spin: p.spin,
+        curve: p.curve,
+        calm: !!p.fx[2],
+        boost: p.club === 13 ? 1 : (p.fx[0] ? 1.25 : 1) * (g.chaos ? 1.14 : 1),
+      }),
+    )
     let n = 0,
       mat = new T.Matrix4()
     for (let i = 0; i < 200 && clone.moving && n < 40; i++) {

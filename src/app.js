@@ -74,7 +74,10 @@ function resetInput() {
   if (g) {
     const p = g.me
     p.charging = p.timing = false
-    if (!p.pending) p.charge = 0
+    if (!p.pending) {
+      p.charge = 0
+      p.mishit = null
+    }
   }
 }
 function dialog(name, i = 0) {

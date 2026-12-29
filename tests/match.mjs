@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Match, blank } from '../src/match.js'
 import { course, stream } from '../src/land-course.js'
+import { strike } from '../src/physics.js'
 import { defaults, dist, weapons } from '../src/rules.js'
 
 const dt = 1 / 120
@@ -320,7 +321,7 @@ test('a tag does not teleport the victim down the fairway or reset a drive', () 
   assert.equal(p.b.z, -210)
 })
 
-test('a projectile aimed at the visible golfer cancels a downswing before impact and a retry scores once', () => {
+test('a real bolt spoils the queued drive without restarting the swing or moving the lie', () => {
   const m = match({ rivals: 1 }),
     [p, r] = m.players
   m.toggle()
@@ -328,25 +329,71 @@ test('a projectile aimed at the visible golfer cancels a downswing before impact
   assert.equal(r.charge, 0)
   for (let i = 0; i < 600 && !r.pending; i++) m.step(dt)
   assert(r.pending)
-  const ball = { ...r.b }
-  const target = m.torso(r)
+  const ball = { ...r.b },
+    planned = { ...r.pending },
+    target = m.torso(r)
   m.shoot(p, Math.atan2(p.x - target.x, p.z - target.z), -0.1)
   tick(m, 0.18)
-  assert(r.flinch > 0)
-  assert.match(m.message, /interrupted/)
-  assert.equal(r.pending, null)
+  assert(r.flinch > 0 && r.swing > 0)
+  assert.match(m.message, /Downswing/)
+  assert.deepEqual(r.pending, planned)
   assert.equal(r.strokes, 0)
   assert.deepEqual(r.b, ball)
-  tick(m, 3)
-  assert.equal(r.strokes, 0)
-  tick(m, 2)
+  strike(m.c, ball, planned)
+  tick(m, 0.36)
   assert(r.b.moving)
   assert.equal(r.strokes, 1)
+  assert.equal(r.mishit, null)
+  assert(Math.hypot(r.b.vx, r.b.vz) < 0.9 * Math.hypot(ball.vx, ball.vz))
+  assert(Math.abs(Math.atan2(r.b.vx, -r.b.vz) - Math.atan2(ball.vx, -ball.vz)) > 0.03)
+  const launched = { ...r.b }
+  m.impact(m.players[0], r, 0) // repeat-hit protection
+  assert.deepEqual(r.b, launched)
+  tick(m, 1.1)
+  const flight = { ...r.b },
+    hp = r.health
   m.impact(p, r, 0)
+  assert(r.health < hp)
+  assert.deepEqual(r.b, flight)
+  assert.equal(r.mishit, null)
   assert.equal(r.strokes, 1)
-  assert(r.b.moving)
 })
-test('backswing interruptions respect protected greens, shields, team rules and classic mode', () => {
+test('both sides lose more power and direction the closer a hit lands to impact', () => {
+  const shot = { power: 0.9, club: 0, yaw: 0, spin: 0, curve: 0 }
+  function hit(id, phase, side = 1, club = 0) {
+    const m = match({ rivals: 1 }),
+      p = m.players[id],
+      a = m.players[1 - id]
+    Object.assign(p, { club, yaw: 0, charge: 0.1, charging: !id, delay: m.windupTime(p) * 0.9 })
+    a.x = p.x + side * 3
+    if (phase != null) {
+      m.animateShot(p, { ...shot, club })
+      p.swing = phase * 0.32
+    }
+    m.impact(a, p, 0)
+    const planned = { ...shot, club }
+    const result = m.adjustedShot(p, planned)
+    assert.deepEqual(m.adjustedShot(p, planned), result)
+    return result
+  }
+  for (const phase of [null, 0.1, 0.95]) {
+    const human = hit(0, phase),
+      rival = hit(1, phase)
+    assert.equal(human.power, rival.power)
+    assert.equal(human.yaw, rival.yaw)
+    assert(Math.abs(human.curve - rival.curve) < 1e-12)
+  }
+  const early = hit(0, null),
+    mid = hit(0, 0.1),
+    late = hit(0, 0.95),
+    putt = hit(0, 0.95, 1, 13)
+  assert(shot.power > early.power && early.power > mid.power && mid.power > late.power)
+  assert(early.yaw > 0 && mid.yaw > early.yaw && late.yaw > mid.yaw)
+  assert.equal(hit(1, 0.95, -1).yaw, -late.yaw)
+  assert(putt.power > late.power && putt.yaw < late.yaw && putt.curve === 0)
+  assert(late.curve < mid.curve)
+})
+test('backswing hits respect protected greens, shields, team rules and classic mode', () => {
   for (const rule of ['green', 'shield', 'team', 'classic', 'normal']) {
     const m = match({ rivals: 2, mode: rule === 'classic' ? 4 : rule === 'team' ? 2 : 0 }),
       r = m.players[2]
@@ -357,6 +404,153 @@ test('backswing interruptions respect protected greens, shields, team rules and 
     if (rule === 'green') Object.assign(r, m.hole.pin)
     if (rule === 'shield') r.fx[15] = 3
     m.impact(m.me, r, 0)
-    assert.equal(m.windingUp(r), rule !== 'normal')
+    assert(m.windingUp(r))
+    assert.equal(!!r.mishit, rule === 'normal')
+    tick(m, 1.5)
+    assert.equal(r.strokes, 1)
+  }
+})
+test('a nearby rival draws, fires an actual bolt at the charging player and resumes golf', () => {
+  const m = match(),
+    p = m.me
+  m.press()
+  const { actor, at } = m.threat
+  tick(m, at - 0.2)
+  assert.equal(actor.gun, 0)
+  assert.equal(p.health, 100)
+  tick(m, 0.4)
+  assert(p.charging && p.mishit && p.health < 100)
+  assert(m.nextCounter > m.time)
+  m.release()
+  const predicted = m.adjustedShot(p, p.pending)
+  tick(m, 0.35)
+  assert.equal(p.strokes, 1)
+  assert(p.b.moving)
+  assert.equal(m.flightYaw, predicted.yaw)
+  assert.equal(actor.gun, -1)
+  assert.equal(m.threat, null)
+  tick(m, 12)
+  assert.equal(actor.strokes, 1)
+})
+test('quick swings, cover, camouflage, shields, cooldown and disabled combat prevent counter fire', () => {
+  for (const rule of [
+    'quick',
+    'cover',
+    'hidden',
+    'shield',
+    'cooldown',
+    'off',
+    'classic',
+    'far',
+    'team',
+    'busy',
+  ]) {
+    const m = match({
+      rivals: rule === 'team' ? 2 : 1,
+      mode: rule === 'team' ? 2 : rule === 'classic' ? 4 : 0,
+      intensity: rule === 'off' ? 0 : 1,
+    })
+    const [p, r] = m.players
+    if (rule === 'cover') m.blocks = [{ x: (r.x + p.x - 0.61) / 2, z: (r.z + p.z) / 2, h: 4, r: 0.25 }]
+    if (rule === 'hidden') p.fx[16] = 5
+    if (rule === 'shield') p.fx[15] = 5
+    if (rule === 'cooldown') m.nextCounter = 3
+    if (rule === 'far') r.x += 55
+    if (rule === 'team') r.done = true
+    if (rule === 'busy') r.delay = 1
+    m.press()
+    if (rule === 'quick') {
+      assert(m.threat)
+      tick(m, 0.2)
+      m.release()
+    } else assert.equal(m.threat, null, rule)
+    tick(m, 1.9)
+    assert.equal(m.threat, null)
+    assert.equal(p.health, 100)
+    assert.equal(p.mishit, null)
+    assert.equal(r.energy, 100)
+  }
+})
+test('timing inputs and assistance cannot undo a hit, and only the strongest hit applies', () => {
+  for (const swing of [0, 1, 2]) {
+    const m = match({ swing, rivals: 3 }),
+      [p, a, b, c] = m.players
+    m.nextCounter = 10
+    m.press()
+    tick(m, 0.55)
+    m.impact(a, p, 6)
+    assert(!p.frozen && p.charging)
+    const first = p.mishit
+    m.release()
+    if (swing) {
+      assert(p.timing)
+      tick(m, 0.38)
+      m.press()
+    }
+    assert.equal(p.mishit, first)
+    tick(m, 0.24)
+    m.impact(b, p, 0)
+    const strongest = p.mishit
+    assert(strongest.loss > first.loss)
+    m.impact(c, p, 0)
+    assert.equal(p.mishit, strongest)
+    const shot = m.adjustedShot(p, p.pending)
+    assert.equal(shot.power, p.pending.power * (1 - strongest.loss / 100))
+    tick(m, 0.1)
+    assert.equal(m.flightYaw, shot.yaw)
+    assert.equal(p.strokes, 1)
+    assert.deepEqual(m.adjustedShot(p, shot), shot)
+  }
+})
+test('a tag or shockwave during either backswing lets the ball launch once before recovery', () => {
+  for (const id of [0, 1]) {
+    const m = match({ rivals: 1, interference: 2 }),
+      p = m.players[id],
+      a = m.players[1 - id]
+    m.nextCounter = 10
+    if (!id) m.press()
+    else {
+      m.toggle()
+      p.delay = 1
+    }
+    tick(m, 0.5)
+    assert(m.windingUp(p))
+    p.health = 10
+    a.gun = 5
+    m.shoot(a)
+    assert.equal(p.tagAfter, a.id)
+    assert.equal(p.down, 0)
+    assert.equal(p.deflects, 0)
+    assert(!p.b.moving && p.address && p.mishit)
+    tick(m, 1.1)
+    assert(p.down > 0 && p.b.moving)
+    assert.equal(p.strokes, 1)
+    assert.equal(a.stats.tags, 1)
+    tick(m, 2)
+    assert.equal(p.down, 0)
+    assert.equal(p.strokes, 1)
+  }
+})
+test('counter hits use arrival time during a released swing and a last-second shield blocks them', () => {
+  for (const shield of [false, true]) {
+    const m = match({ rivals: 1 }),
+      p = m.me
+    m.press()
+    const { at, actor } = m.threat
+    tick(m, at - 0.2)
+    m.release()
+    const planned = { ...p.pending }
+    for (let i = 0; i < 32 && !m.shots.length; i++) m.step(dt)
+    assert.equal(m.shots[0]?.owner, actor)
+    if (shield) {
+      p.fx[15] = 3
+    }
+    tick(m, 0.07)
+    assert.deepEqual(p.pending, planned)
+    if (shield) assert.equal(p.mishit, null)
+    else assert(p.mishit.loss > 20)
+    tick(m, 0.1)
+    assert.equal(p.strokes, 1)
+    assert.equal(m.flightYaw === planned.yaw, shield)
   }
 })

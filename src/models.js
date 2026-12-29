@@ -12,6 +12,12 @@ const ink = 0x222934
 const mix = T.MathUtils.lerp,
   sat = (x) => Math.min(1, Math.max(0, x))
 const smooth = (x) => sat(x) ** 2 * (3 - 2 * sat(x))
+// Let the wrists recoil while keeping the club head at the ball at impact.
+function recoil(state) {
+  if (!state.flinch) return 0
+  const gripFreedom = smooth(Math.abs(state.swing - 0.32) / 0.13)
+  return Math.sin((pi * state.flinch) / 0.42) * state.jolt * gripFreedom
+}
 const signs = [-1, 1]
 const up = V(0, 1, 0),
   down = V(0, -1, 0)
@@ -409,9 +415,7 @@ export function makeGolfer(c = 0x04a87a, index = 0) {
       change = 0.16
     }
     change = Math.max(0, change - dt)
-    const recovery = state.flinch ? smooth((state.flinch - 0.66) / 0.29) : 0
-    const animatedCharge = charge || (state.brokenPower || 0) * recovery
-    const a = phase(swing, animatedCharge, putt) * swingWeight(swing, last)
+    const a = phase(swing, charge, putt) * swingWeight(swing, last)
     const run = sat(Math.abs(speed) / 6),
       stride = sat(Math.abs(speed) / 2.1) * (1 - seat) * (1 - align)
     const phaseRate = 2 * pi * Math.min(1.91, Math.abs(speed) / (1.46 + 1.53 * run))
@@ -463,7 +467,7 @@ export function makeGolfer(c = 0x04a87a, index = 0) {
       skinPose && stride > 0.015 && !air && !slide && !drive
         ? strideCapture((step / (2 * pi)) % 1, Math.abs(speed))
         : null
-    const stroke = skinPose && align > 0.005 ? swingCapture(swing, animatedCharge, last) : null
+    const stroke = skinPose && align > 0.005 ? swingCapture(swing, charge, last) : null
     const follow = smooth((swing - 0.32) / 0.29)
     const weight =
       stroke && !putt
@@ -471,7 +475,8 @@ export function makeGolfer(c = 0x04a87a, index = 0) {
           align *
           (swing < 0 ? 1 : 1 - smooth((swing - 0.74) / 0.26))
         : 0
-    const knock = state.flinch ? Math.sin((state.flinch / 0.95) * pi) : 0
+    const kick = recoil(state),
+      knock = Math.abs(kick)
     function rotation(clip, j, bend) {
       const axis = clip[7 + j].clone().sub(clip[j]).normalize()
       return new T.Quaternion().setFromEuler(
@@ -497,7 +502,7 @@ export function makeGolfer(c = 0x04a87a, index = 0) {
       head.quaternion.slerp(body.quaternion.clone().invert().multiply(gaze), weight * 0.87)
     }
     body.rotation.x += knock * 0.26
-    body.position.x -= knock * 0.095
+    body.position.x -= kick * 0.075
     body.position.y -= knock * 0.055
     carried.visible = !drive && align < 0.35 && !slide && !shooting && stride > 0.17
     kit.visible = !drive && !celebrate && !stun
@@ -523,8 +528,8 @@ export function makeGolfer(c = 0x04a87a, index = 0) {
       )
     }
     if (knock) {
-      grip.position.y += 0.19 * knock
-      grip.rotation.x += 0.62 * knock
+      grip.position.y += 0.075 * knock
+      grip.rotation.y += 0.26 * kick
     }
     if (shooting) {
       grip.position.set(0.141, y + 0.325, -0.384 + 0.066 * fire)
@@ -719,6 +724,9 @@ export function makeHands(c = 0x00aa86) {
         new T.Euler(0.51 * (1 - Math.cos(a)), a * 0.87, -a * 0.34, 'YXZ'),
       )
       grip.quaternion.premultiply(plane)
+      const kick = recoil(state)
+      grip.position.x -= 0.04 * kick
+      grip.rotation.y += 0.16 * kick
       grip.position.lerp(V(0.291, -0.277 + bounce - drop, -0.546), travel)
       grip.quaternion.slerp(new T.Quaternion().setFromEuler(new T.Euler(2.15, 0, 0.084)), travel)
       grip.scale.set(1, mix(1.068 / shaft, 1, travel), 1)

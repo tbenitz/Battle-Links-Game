@@ -4,13 +4,17 @@
 
 Take a drive, chase the ball in a golf cart and finish on the green while rival golfers play their own shots. The default match puts you against three rivals at Championship Resort. Score comes from strokes and penalties. Tags break ties in Battle Golf.
 
-## Interrupt a swing
+## Throw off a swing
 
-Press **G** at the first tee to draw the blaster and start the clock. Turn right toward Riley. Wait for the amber **SWING!** countdown and hit the golfer before the club reaches the ball. Allow for projectile travel over longer distances. A successful hit stops the swing, makes the golfer recoil and forces another setup. The cancelled shot costs no stroke. A hit after contact leaves the shot in play.
+Press **G** at the first tee to draw the blaster and start the clock. Turn right toward Riley. Aim for the golfer during the amber **SWING!** countdown. Allow for projectile travel. A full swing gives you about 2.15 seconds, a putt about 1.72 seconds. The first rival tees off after roughly seven seconds.
 
-A full swing gives you about 2.15 seconds to interrupt, a putt about 1.72 seconds. The first rival tees off after roughly seven seconds. Later shots take about four to five seconds to set up. Rivals run at 5.15 m/s on ordinary ground, and their carts use 72% throttle. Shots and driving stay at normal speed while you compete. The game accelerates any remaining rivals after you finish a hole.
+An early hit takes a little power off the shot. For the biggest effect, land the hit in the final half second of a rival’s swing. The ball starts away from the shooter and curves off line. A last-moment hit can cost up to 24% power and shift the launch angle by 8.5°. Only the strongest hit counts. Even a tag lets the shot go through and count once, with recovery starting at contact.
 
-Shields, teammates, protected greens and recovery immunity prevent interruptions. To contest putts, turn off **Protected greens** in Match Setup. The separate **Ball interference** setting governs deflections. Classic Golf and combat set to Off disable blasters.
+The same rules apply to you. A nearby rival can line up a blaster when you start charging. The amber warning shows who is aiming and when they will fire. A quick swing can beat the projectile. A shield blocks the hit. After a hit, look for the direction and power loss on screen.
+
+Teammates, protected greens and recovery immunity prevent swing interference. To contest putts, turn off **Protected greens** in Match Setup. Putts take a smaller penalty and have no added sidespin. After contact, hitting the golfer no longer changes the shot. The separate **Ball interference** setting governs direct ball deflections. Classic Golf and combat set to Off disable blasters.
+
+Later shots take about four to five seconds to set up. Rivals run at 5.15 m/s on ordinary ground, and their carts use 72% throttle. Shots and driving stay at normal speed while you compete. The game accelerates any remaining rivals after you finish a hole.
 
 ## First round
 

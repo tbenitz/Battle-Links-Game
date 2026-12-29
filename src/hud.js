@@ -121,8 +121,8 @@ export function hud(g, view, keys) {
           ? ''
           : other.down
             ? 'Tagged'
-            : other.flinch
-              ? 'Interrupted'
+            : other.mishit || other.flinch
+              ? 'Mishit'
               : g.safe(other)
                 ? 'Protected'
                 : vulnerable
@@ -132,7 +132,10 @@ export function hud(g, view, keys) {
                     : ''
         const untilContact = other.pending ? (0.32 - other.swing) / 0.64 : other.delay + 0.5
         const detail = vulnerable
-          ? '<b class="window">SWING! ' + untilContact.toFixed(1) + 's</b>'
+          ? '<b class="window">' +
+            (other.mishit ? 'MISHIT ' : 'SWING! ') +
+            Math.max(0.1, untilContact).toFixed(1) +
+            's</b>'
           : cue
             ? ' · ' + cue
             : ''
@@ -152,9 +155,15 @@ export function hud(g, view, keys) {
       ? 'SLOW MOTION &nbsp; ' + key('replay') + ' Exit'
       : g.fast
         ? 'Finishing rival shots…'
-        : g.time < g.until
-          ? g.message
-          : '',
+        : g.threat && !g.threat.fired && g.windingUp(p) && !p.mishit
+          ? '<b style="color:#ffbe52">' +
+            g.threat.actor.name +
+            ' aiming at you · fires in ' +
+            Math.max(0.1, g.threat.at - g.time).toFixed(1) +
+            's</b>'
+          : g.time < g.until
+            ? g.message
+            : '',
   )
   let prompt = '',
     kit = '',
