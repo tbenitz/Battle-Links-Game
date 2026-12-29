@@ -150,16 +150,82 @@ export function batch(group, geo, mat, items, shadow = false) {
   return mesh
 }
 
+// Trunks keep the original branch forks. Foliage is projected from the same
+// source mesh in three depth bands on two axes, with the trunk excluded.
+const trunks = new Map()
+export async function loadGrove(theme) {
+  const speciesList = theme === 2 || theme === 3 ? ['stone'] : ['stone', 'elm', 'ash', 'fir']
+  await Promise.all(
+    speciesList.map(async (species) => {
+      if (trunks.has(species)) return
+      try {
+        const file = await fetch(new URL('../assets/' + species + '.bin', import.meta.url))
+        if (!file.ok) throw Error(file.status)
+        const a = await file.arrayBuffer(),
+          [n, m] = new Uint32Array(a, 0, 2)
+        if (a.byteLength !== 8 + n * (species === 'stone' ? 24 : 12) + m * 6)
+          throw Error('Invalid trunk data')
+        trunks.set(species, a)
+      } catch (err) {
+        console.warn('Using reserve tree', err)
+      }
+    }),
+  )
+}
+function treeGeometry(name) {
+  const data = trunks.get(name),
+    [n, m] = new Uint32Array(data, 0, 2)
+  const trunk = new T.BufferGeometry(),
+    crown = new T.BufferGeometry()
+  trunk.setAttribute('position', new T.BufferAttribute(new Float32Array(data, 8, n * 3), 3))
+  trunk.setIndex(new T.BufferAttribute(new Uint16Array(data, 8 + n * 12, m * 3), 1))
+  trunk.computeVertexNormals()
+  const pos = [],
+    uv = [],
+    idx = []
+  for (let axis = 0; axis < 2; axis++)
+    for (let j = 0; j < 3; j++) {
+      const z = (j - 1) * 0.495,
+        i = pos.length / 3
+      for (let y = 0; y < 2; y++)
+        for (let x = 0; x < 2; x++) {
+          pos.push(...(axis ? [z, y, 1 - 2 * x] : [2 * x - 1, y, z]))
+          uv.push((x + j) / 3, (y + 1 - axis) / 2)
+        }
+      idx.push(i, i + 1, i + 2, i + 1, i + 3, i + 2)
+    }
+  crown.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+  crown.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  crown.setIndex(idx)
+  crown.computeVertexNormals()
+  const map = new T.TextureLoader().load(new URL('../assets/' + name + '.webp', import.meta.url).href)
+  map.colorSpace = T.SRGBColorSpace
+  map.anisotropy = 2
+  return {
+    trunk,
+    crown,
+    wood: new T.MeshLambertMaterial({ color: 0x655040, side: T.DoubleSide }),
+    foliage: new T.MeshLambertMaterial({
+      side: T.DoubleSide,
+      map,
+      alphaTest: 0.29,
+      emissive: 0x1f270e,
+      emissiveMap: map,
+    }),
+  }
+}
+
 export function forest(group, c, quality) {
   const random = stream(c.seed + ' forest'),
     theme = c.theme
-  const silhouettes = {},
+  const speciesAssets = {},
+    silhouettes = {},
     trees = new Map()
   function treeAt(x, z, h, r, form, solid = false) {
     // Group geometry geographically, so a view along one fairway doesn't
     // issue draws for trees on the opposite end of the course.
     const key = Math.floor(x / 225) + ',' + Math.floor(z / 220)
-    if (!trees.has(key)) trees.set(key, { trunks: [], crowns: {}, rocks: [], shade: [] })
+    if (!trees.has(key)) trees.set(key, { trunks: [], layered: {}, crowns: {}, rocks: [], shade: [] })
     const tile = trees.get(key)
     const y = c.height(x, z),
       a = random() * 3.14
@@ -173,7 +239,7 @@ export function forest(group, c, quality) {
         h * 0.78,
         r * 0.85,
         a,
-        theme === 2 ? 0xcb7151 : 0x9e9282,
+        theme === 2 ? 0xffaf81 : 0xfff7ed,
         0.12 * random(),
         0.22 * random(),
       ])
@@ -184,6 +250,22 @@ export function forest(group, c, quality) {
       trunk = (palm ? 0.012 : 0.019) * h
     const hue = random()
     const color = new T.Color().setHSL(0.12 + hue * 0.13, 0.12 + random() * 0.1, 0.58 + random() * 0.28)
+    if ((form === 'oak' || form === 'pine') && trunks.size) {
+      const species = form === 'pine' ? 'fir' : hue > 0.74 ? 'ash' : 'elm'
+      if (trunks.has(species)) {
+        const tint = new T.Color().setHSL(0.17 + 0.1 * hue, 0.18 + 0.15 * hue, 0.81 + hue * 0.15)
+        tint.multiplyScalar(species === 'elm' ? 1.97 : species === 'ash' ? 0.86 : 1.62)
+        if (theme === 6 || theme === 4) tint.multiply(new T.Color(hue > 0.5 ? 0xffb674 : 0xff8455))
+        if (theme === 8) tint.multiplyScalar(1.42)
+        const list = (tile.layered[species] ??= { bark: [], leaves: [], fringe: [] })
+        const width = r * (species === 'elm' ? 1.39 : species === 'ash' ? 1.42 : 1.14)
+        const base = [x, y - 0.3, z, width, h + 0.32, width, a]
+        if (solid) list.bark.push(base)
+        else list.fringe.push([x, y + 0.29 * h - 0.35, z, h * 0.031, h * 0.63 + 0.65, h * 0.031, a])
+        list.leaves.push([...base, tint])
+        return
+      }
+    }
     if (solid) {
       tile.trunks.push([x, y + h * 0.35 - 0.23, z, trunk * 2.5, h * 0.7 + 0.65, trunk * 2.5, a, 0x625342])
     }
@@ -216,14 +298,24 @@ export function forest(group, c, quality) {
   }
   for (const tile of trees.values()) {
     batch(group, new T.CylinderGeometry(0.21, 0.5, 1, 7), new T.MeshStandardMaterial(), tile.trunks, true)
-    batch(
-      group,
-      new T.DodecahedronGeometry(1, 0),
-      new T.MeshStandardMaterial({ flatShading: true }),
-      tile.rocks,
-      true,
-    )
-
+    if (tile.rocks.length) {
+      const stone = trunks.get('stone')
+      if (stone) {
+        const [n, m] = new Uint32Array(stone, 0, 2),
+          g = new T.BufferGeometry()
+        g.setAttribute('position', new T.BufferAttribute(new Float32Array(stone, 8, n * 3), 3))
+        g.setIndex(new T.BufferAttribute(new Uint16Array(stone, 8 + 12 * n, m * 3), 1))
+        g.setAttribute('color', new T.BufferAttribute(new Float32Array(stone.slice(8 + 12 * n + 6 * m)), 3))
+        g.computeVertexNormals()
+        batch(group, g, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.94 }), tile.rocks, true)
+      } else batch(group, new T.DodecahedronGeometry(1, 0), new T.MeshStandardMaterial(), tile.rocks, true)
+    }
+    for (const [name, list] of Object.entries(tile.layered)) {
+      const asset = (speciesAssets[name] ??= treeGeometry(name))
+      if (list.bark.length) batch(group, asset.trunk, asset.wood, list.bark, true)
+      if (list.fringe.length) batch(group, new T.CylinderGeometry(0.18, 0.53, 1, 6), asset.wood, list.fringe)
+      batch(group, asset.crown, asset.foliage, list.leaves, quality > 0)
+    }
     for (const [form, list] of Object.entries(tile.crowns)) {
       batch(
         group,
@@ -282,7 +374,16 @@ export function architecture(group, c, quality) {
       box(x, y + height - 1.76, z + sign * (d * 0.5 + 0.97), w + 0.7, 0.094, 2.49, trim)
       for (let i = 0; i <= w / 3; i++) {
         const px = x - w * 0.5 + 3 * i
-        poles.push([px, y + height * 0.5 - 0.8, z + sign * (d * 0.5 + 1.8), 0.26, height - 1.6, 0.26, 0, cream])
+        poles.push([
+          px,
+          y + height * 0.5 - 0.8,
+          z + sign * (d * 0.5 + 1.8),
+          0.26,
+          height - 1.6,
+          0.26,
+          0,
+          cream,
+        ])
       }
       box(x, y - 0.21, z + sign * (d * 0.5 + 1), w + 0.34, 0.4, 2.48, cream)
     }

@@ -280,7 +280,7 @@ export function guide(i, keys) {
           k('strike') +
           ' fires, ' +
           k('recharge') +
-          ' recharges. Tags delay rivals. Your ball stays in play.',
+          ' recharges. Hit a rival marked SWING! before contact to stop their shot. Shields and protected greens prevent interruptions.',
       ],
       [
         'Power-ups',

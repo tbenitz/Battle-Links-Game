@@ -26,7 +26,8 @@ const write = (sel, html) => {
   }
   el.hidden = !html
 }
-const meter = (v, col) => '<div class="rail"><div style="background:' + col + ';width:' + v + '%"></div></div>'
+const meter = (v, col) =>
+  '<div class="rail"><div style="background:' + col + ';width:' + v + '%"></div></div>'
 export function hud(g, view, keys) {
   const p = g.me,
     b = p.b,
@@ -111,8 +112,37 @@ export function hud(g, view, keys) {
     if (!near && !shot && !p.drive && dc > 2.3) label(v, 2.14, icon('cart') + ' ' + m(dc), '#7feeff')
     if (!shot)
       for (const other of g.players.slice(1)) {
-        if (!other.done && !other.fx[16] && dist(p, other) < (gun ? 80 : 27) && dist(p, other) > 1.7)
-          label(other, 2.12, other.name, hex(other.color))
+        if (other.done || other.fx[16] || dist(p, other) > (gun ? 80 : 27)) continue
+        const target = g.torso(other)
+        if (dist(p, target) < 0.7) continue
+        const attack = g.intensity && !g.allied(p, other)
+        const vulnerable = attack && g.windingUp(other) && !g.safe(other)
+        const cue = !attack
+          ? ''
+          : other.down
+            ? 'Tagged'
+            : other.flinch
+              ? 'Interrupted'
+              : g.safe(other)
+                ? 'Protected'
+                : vulnerable
+                  ? 'Swing!'
+                  : other.address && gun
+                    ? 'Aiming'
+                    : ''
+        const untilContact = other.pending ? (0.32 - other.swing) / 0.64 : other.delay + 0.5
+        const detail = vulnerable
+          ? '<b class="window">SWING! ' + untilContact.toFixed(1) + 's</b>'
+          : cue
+            ? ' · ' + cue
+            : ''
+        label(
+          target,
+          2.02,
+          other.name + detail,
+          vulnerable ? '#ffbe52' : hex(other.color),
+          gun && vulnerable && dist(p, target) < 35,
+        )
       }
   }
   write('#markers', labels)
@@ -167,7 +197,13 @@ export function hud(g, view, keys) {
       weapons[p.gun][0] +
       '</b>' +
       meter(p.energy, '#74edff')
-    prompt = key('strike') + ' Fire &nbsp; ' + key('recharge') + ' Recharge &nbsp; ' + key('switch') + ' Golf'
+    prompt =
+      key('strike') +
+      ' Fire on SWING! &nbsp; ' +
+      key('recharge') +
+      ' Recharge &nbsp; ' +
+      key('switch') +
+      ' Golf'
   } else if (near) {
     kit =
       '<small>' +
@@ -185,13 +221,20 @@ export function hud(g, view, keys) {
       '<div class="chargeTop"><span>' +
       (p.timing ? 'Contact' : p.charging ? 'Power' : 'Swing') +
       '</span><strong>' +
-      (p.timing ? 'Click at center' : p.charging ? pct(p.charge) : g.o.assist ? 'Target ' + pct(t) : 'Ready') +
+      (p.timing
+        ? 'Click at center'
+        : p.charging
+          ? pct(p.charge)
+          : g.o.assist
+            ? 'Target ' + pct(t)
+            : 'Ready') +
       '</strong></div><div class="rail"><div style="width:' +
       pct(v) +
       '"></div>' +
       (g.o.assist || p.timing ? '<u style="left:' + pct(t) + '"></u>' : '') +
       '</div>'
-    if (p.spin || p.curve) charge += '<small>Spin ' + pct(p.spin) + ' &nbsp; Shape ' + pct(p.curve) + '</small>'
+    if (p.spin || p.curve)
+      charge += '<small>Spin ' + pct(p.spin) + ' &nbsp; Shape ' + pct(p.curve) + '</small>'
     prompt = p.timing
       ? 'Click to set impact'
       : p.charging

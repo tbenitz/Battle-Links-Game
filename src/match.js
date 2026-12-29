@@ -12,6 +12,7 @@ const timers = [
   'collect',
   'cd',
   'slide',
+  'flinch',
   'think',
   'delay',
   'battleWait',
@@ -81,7 +82,13 @@ export class Match extends Arena {
         vy: 0,
         vz: 0,
         speed: 0,
-        cart: newCart(this.c, carX, tee.z + (i ? (i > 6 ? -10 : -6) : 0.4) * dir, yaw, i ? i % 8 : this.o.cart),
+        cart: newCart(
+          this.c,
+          carX,
+          tee.z + (i ? (i > 6 ? -10 : -6) : 0.4) * dir,
+          yaw,
+          i ? i % 8 : this.o.cart,
+        ),
         air: false,
         crouch: false,
         auto: false,
@@ -124,7 +131,7 @@ export class Match extends Arena {
         finishWait: 0,
       })
       for (const k of timers) p[k] = 0
-      p.delay = 1 + i * 0.54 + this.rand() * 0.9
+      p.delay = i ? 4.8 + i * 1.45 + this.rand() * 0.85 : 0
       p.battleWait = 6 + this.rand() * 6
     }
     this.cars = this.players.filter((p) => !p.out).map((p) => p.cart)
@@ -153,7 +160,7 @@ export class Match extends Arena {
     if (!p.id) this.center()
     else {
       p.shot = null
-      p.delay = 0.75 + this.rand() * 1.2
+      p.delay = 3.6 + this.rand() * 1.4
     }
   }
   get target() {
@@ -430,6 +437,7 @@ export class Match extends Arena {
       this.toast('Combat is off')
       return
     }
+    if (!this.started) this.started = true
     p.gun = p.gun < 0 ? p.weapon : -1
     p.charging = p.timing = false
     p.charge = 0
@@ -459,7 +467,7 @@ export class Match extends Arena {
       this.c,
       v,
       {
-        gas: p.frozen ? 0 : gas,
+        gas: p.frozen ? 0 : p.id ? gas * 0.72 : gas,
         turn,
         brake: brake || p.frozen,
         turbo: p.fx[11] || (this.chaos && k.sprint),
@@ -510,7 +518,7 @@ export class Match extends Arena {
     if (p.crouch && p.speed > 6 && !p.slide && !p.air) p.slide = 0.62
     const field = this.players.some((t) => t.fx[26] && !this.allied(t, p) && dist(t, p) < 12)
     const max =
-      (p.swim ? 3 : p.crouch ? 2 : target || k.sprint ? 8.6 : 4.8) *
+      (p.swim ? 3 : p.crouch ? 2 : p.id ? 5.15 : target || k.sprint ? 8.6 : 4.8) *
       (p.fx[10] ? 1.6 : 1) *
       (ground === 'deep' ? 0.82 : 1) *
       (p.slow || field ? 0.48 : 1)
@@ -587,7 +595,7 @@ export class Match extends Arena {
         p.yaw = p.shot.yaw
         p.club = p.shot.club
       }
-      p.charge = p.shot.power * clamp(1 - p.delay / 0.8, 0, 1)
+      p.charge = p.shot.power * clamp(1 - p.delay / (p.club === 13 ? 1.22 : 1.65), 0, 1)
       if (!p.delay) this.animateShot(p, p.shot)
       return
     }
@@ -605,7 +613,8 @@ export class Match extends Arena {
         const range = p.style === 0 ? 42 : p.style === 3 ? 12 : 26
         let rival = [...this.decoys, ...this.players]
           .filter(
-            (t) => !this.allied(t.owner || t, p) && !t.done && !t.fx?.[16] && !t.address && dist(p, t) < range,
+            (t) =>
+              !this.allied(t.owner || t, p) && !t.done && !t.fx?.[16] && !t.address && dist(p, t) < range,
           )
           .sort((a, b) => dist(a, p) - dist(b, p))[0]
         if (rival) {
@@ -706,7 +715,7 @@ export class Match extends Arena {
         if (!p.reload) p.energy = 100
       }
       if (p.swing >= 0) {
-        p.swing += dt * (p.club === 13 ? 1.32 : 1.08)
+        p.swing += dt * (p.id && p.pending ? 0.64 : p.club === 13 ? 1.32 : 1.08)
         if (p.swing >= 0.32 && p.pending) this.launch(p)
         if (p.swing >= 1) {
           p.swing = -1

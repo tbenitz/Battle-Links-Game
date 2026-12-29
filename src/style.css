@@ -961,3 +961,12 @@ th:not(:first-child) {
 .roundGrid tr:nth-child(3) td {
   color: var(--lime);
 }
+.pointer .window {
+  display: inline-block;
+  margin: -0.2em -0.65em -0.2em 0.58em;
+  padding: 0.2em 0.45em;
+  border-radius: 0.25em;
+  background: #ffbe52;
+  color: #18221d;
+  font-variant-numeric: tabular-nums;
+}

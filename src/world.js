@@ -70,7 +70,8 @@ function pins(group, c) {
     basin.rotation.x = -PI / 2
     mesh(new T.CylinderGeometry(0.054, 0.054, 0.11, 32, 1, true), 0xe2ded2, -0.055)
     mesh(new T.CylinderGeometry(0.012, 0.014, 2.28, 12), 0xfff6ef, 1.14).castShadow = true
-    for (let i = 0; i < 4; i++) mesh(new T.CylinderGeometry(0.015, 0.015, 0.18, 12), 0x171e21, 0.18 + i * 0.51)
+    for (let i = 0; i < 4; i++)
+      mesh(new T.CylinderGeometry(0.015, 0.015, 0.18, 12), 0x171e21, 0.18 + i * 0.51)
     mesh(new T.SphereGeometry(0.027, 12, 8), 0xd4b580, 2.29)
     const flag = mesh(new T.PlaneGeometry(0.62, 0.4, 16, 4), 0xff3427, 2.06)
     flag.geometry.translate(0.31, 0, 0)
@@ -127,7 +128,7 @@ function ponds(group, c) {
   normal.needsUpdate = true
   const ice = c.theme === 8
   const material = new T.MeshStandardMaterial({
-    color: ice ? 0x8dc7de : c.theme === 3 ? 0x2cbfc4 : 0x146375,
+    color: ice ? 0x8dc7de : c.theme === 3 ? 0x2cbfc4 : 0x325a61,
     roughness: ice ? 0.24 : 0.14,
     metalness: 0.48,
     normalMap: normal,
@@ -151,7 +152,13 @@ function ponds(group, c) {
   drops.setAttribute('position', new T.Float32BufferAttribute(xyz, 3))
   const spray = new T.Points(
     drops,
-    new T.PointsMaterial({ size: 0.094, color: 0xd6f8ff, transparent: true, opacity: 0.64, depthWrite: false }),
+    new T.PointsMaterial({
+      size: 0.094,
+      color: 0xd6f8ff,
+      transparent: true,
+      opacity: 0.64,
+      depthWrite: false,
+    }),
   )
   spray.frustumCulled = false
   group.add(spray)
@@ -225,7 +232,10 @@ export function buildWorld(scene, c, o, renderer) {
         : [0.00204, 0.00165, 0.0024, 0.0021, 0.00275, 0.00226, 0.00267, 0.0021, 0.0021, 0.00191][c.theme],
   )
   const skyTex = new T.TextureLoader().load(
-    new URL(dusk ? '../assets/land-dusk.webp' : '../assets/land-sky.webp', import.meta.url).href,
+    new URL(
+      dusk ? '../assets/land-dusk.webp' : c.theme === 0 ? '../assets/resort.webp' : '../assets/land-sky.webp',
+      import.meta.url,
+    ).href,
   )
   skyTex.colorSpace = T.SRGBColorSpace
   const skyMat = new T.MeshBasicMaterial({
@@ -292,14 +302,15 @@ export function buildWorld(scene, c, o, renderer) {
       })
       .catch(() => {}) // Preserve analytic daylight if the probe fails to download.
   const hills = range(root, c, night)
-  const sunDelta = new T.Vector3(26, dusk ? 19 : 43, 17)
+  if (c.theme === 0 && !dusk) hills.visible = false
+  const sunDelta = new T.Vector3(32, dusk ? 19 : 35, 18)
   const light = new T.DirectionalLight(
     night ? 0xa8c8ff : dusk ? 0xffc188 : 0xfff2d8,
     night ? 0.94 : cloudy ? 1.12 : dusk ? 2.9 : 2.48,
   )
   light.castShadow = quality > 0
   light.shadow.mapSize.setScalar([512, 1024, 1536, 2048, 2048][quality])
-  const radius = quality > 1 ? 39 : 27
+  const radius = quality > 1 ? 25 : 16
   Object.assign(light.shadow.camera, {
     left: -radius,
     right: radius,
@@ -309,9 +320,13 @@ export function buildWorld(scene, c, o, renderer) {
     far: 125,
   })
   light.shadow.camera.updateProjectionMatrix()
-  light.shadow.normalBias = 0.027
+  light.shadow.normalBias = 0.012
   light.shadow.bias = -0.00015
-  const fill = new T.HemisphereLight(night ? 0x91b6ff : 0xe0efff, 0x9e9364, night ? 0.91 : cloudy ? 2.18 : 1.63)
+  const fill = new T.HemisphereLight(
+    night ? 0x91b6ff : 0xe0efff,
+    0x9e9364,
+    night ? 0.91 : cloudy ? 2.18 : 1.63,
+  )
   root.add(light, light.target, fill)
   const ground = turf(root, c, o)
   const lake = ponds(root, c)
@@ -326,8 +341,8 @@ export function buildWorld(scene, c, o, renderer) {
       sky.visible = Boolean(skyTex.image?.width)
       sky.position.copy(cam.position)
       sky.scale.set(-cam.far * 0.63, cam.far * 0.68, cam.far * 0.63)
-      sky.rotation.y = 0.9 + 0.002 * t
-      sky.position.y -= cam.far * (dusk ? 0.052 : 0.013)
+      sky.rotation.y = c.theme === 0 && !dusk ? 0.92 : 0.9 + 0.002 * t
+      sky.position.y -= cam.far * (dusk ? 0.052 : c.theme === 0 ? -0.004 : 0.013)
       hills.position.set(cam.position.x, min(cam.position.y, 10) - 5, cam.position.z)
       const center = cam.position.y - c.height(cam.position.x, cam.position.z) > 10 ? player : cam.position
       light.target.position.set(roundTenth(center.x), c.height(center.x, center.z), roundTenth(center.z))

@@ -319,3 +319,44 @@ test('a tag does not teleport the victim down the fairway or reset a drive', () 
   assert.equal(p.strokes, 1)
   assert.equal(p.b.z, -210)
 })
+
+test('a projectile aimed at the visible golfer cancels a downswing before impact and a retry scores once', () => {
+  const m = match({ rivals: 1 }),
+    [p, r] = m.players
+  m.toggle()
+  tick(m, 4)
+  assert.equal(r.charge, 0)
+  for (let i = 0; i < 600 && !r.pending; i++) m.step(dt)
+  assert(r.pending)
+  const ball = { ...r.b }
+  const target = m.torso(r)
+  m.shoot(p, Math.atan2(p.x - target.x, p.z - target.z), -0.1)
+  tick(m, 0.18)
+  assert(r.flinch > 0)
+  assert.match(m.message, /interrupted/)
+  assert.equal(r.pending, null)
+  assert.equal(r.strokes, 0)
+  assert.deepEqual(r.b, ball)
+  tick(m, 3)
+  assert.equal(r.strokes, 0)
+  tick(m, 2)
+  assert(r.b.moving)
+  assert.equal(r.strokes, 1)
+  m.impact(p, r, 0)
+  assert.equal(r.strokes, 1)
+  assert(r.b.moving)
+})
+test('backswing interruptions respect protected greens, shields, team rules and classic mode', () => {
+  for (const rule of ['green', 'shield', 'team', 'classic', 'normal']) {
+    const m = match({ rivals: 2, mode: rule === 'classic' ? 4 : rule === 'team' ? 2 : 0 }),
+      r = m.players[2]
+    m.started = true
+    r.delay = 0.95
+    m.step(dt)
+    assert(m.windingUp(r))
+    if (rule === 'green') Object.assign(r, m.hole.pin)
+    if (rule === 'shield') r.fx[15] = 3
+    m.impact(m.me, r, 0)
+    assert.equal(m.windingUp(r), rule !== 'normal')
+  }
+})

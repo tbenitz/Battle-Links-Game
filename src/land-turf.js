@@ -1,55 +1,27 @@
 import * as T from 'three'
-import { stream, smooth } from './land-course.js'
-import { canvasMap } from './land-forest.js'
+import { stream, smooth, WIDTH } from './land-course.js'
 
 const { abs, sin, cos, max, min, round, PI, floor, sqrt } = Math
-function turfMaps(seed) {
-  const random = stream(seed + ' grass')
-  const map = canvasMap(512, (ctx, n) => {
-    ctx.fillStyle = '#bdbdbd'
-    ctx.fillRect(0, 0, n, n)
-    for (let i = 0; i < 50000; i++) {
-      const x = random() * n,
-        y = random() * n,
-        angle = random() * 6.28,
-        d = 2 + random() * 9
-      const grey = floor(74 + random() * 182)
-      ctx.strokeStyle = 'rgba(' + grey + ',' + grey + ',' + grey + ',.65)'
-      ctx.lineWidth = random() * 1.6 + 0.7
-      ctx.beginPath()
-      ctx.moveTo(x, y)
-      ctx.lineTo(x + d * cos(angle), y + d * sin(angle))
-      ctx.stroke()
-    }
-  })
-  map.colorSpace = T.NoColorSpace
-  map.wrapS = map.wrapT = T.RepeatWrapping
-  map.anisotropy = 4
-  const pixels = map.image.getContext('2d').getImageData(0, 0, 512, 512).data
-  const normals = new Uint8Array(512 * 512 * 4)
-  for (let i = 0; i < normals.length; i += 4) {
-    normals[i] = 128 + (pixels[i] - pixels[(i + 4) % pixels.length]) * 0.88
-    normals[i + 1] = 128 + (pixels[i] - pixels[(i + 2048) % pixels.length]) * 0.88
-    normals[i + 2] = 252
-    normals[i + 3] = 255
+// Photogrammetric sod detail. Terrain vertex colours supply the cut,
+// moisture, shadow and grass species without a separate material per tile.
+function turfMaps(quality) {
+  function tile(file) {
+    const map = new T.TextureLoader().load(new URL('../assets/' + file + '.webp', import.meta.url).href)
+    map.wrapS = map.wrapT = T.RepeatWrapping
+    map.anisotropy = quality > 1 ? 8 : 4
+    return map
   }
-  const normal = new T.DataTexture(normals, 512, 512)
-  normal.wrapS = normal.wrapT = T.RepeatWrapping
-  normal.magFilter = T.LinearFilter
-  normal.minFilter = T.LinearMipMapLinearFilter
-  normal.generateMipmaps = true
-  normal.needsUpdate = true
-  return { map, normal }
+  return { map: tile('sod'), normal: quality ? tile('sod-normal') : null }
 }
 
 function palette(theme, snow) {
   const p = {
-    tee: 0x649f3c,
-    green: 0x88c35e,
-    fairway: 0x6ca837,
-    rough: 0x427428,
-    deep: 0x406420,
-    ob: 0x426a2a,
+    tee: 0x70974a,
+    green: 0x91b96a,
+    fairway: 0x749f49,
+    rough: 0x4b712f,
+    deep: 0x486130,
+    ob: 0x486931,
     path: 0xd9c39e,
     sand: 0xffe4a8,
     bridge: 0x957155,
@@ -172,21 +144,31 @@ function tileGeo(c, p, tx, tz, n, shade) {
     if (off > 0 && (c.theme === 3 || c.theme === 4)) y0 -= smooth(off / 15) * (y0 + 8)
     if (off > 0 && c.theme === 9) y0 -= smooth(off / 4) * (y0 + 84)
     vert.setY(i, y0)
-    attrs.uv.setXY(i, x * 0.38, z * 0.38)
+    attrs.uv.setXY(i, x * 0.4, z * 0.4)
     const mow = s === 'fairway' || s === 'green' || s === 'tee'
     let gain =
       1 +
       (mow ? 0.09 : 0.15) * sin(x * 0.68 + sin(z * 0.5)) * sin(z * 0.63 + x * 0.25) +
-      0.061 * sin(z * 0.21 - x * 0.34)
+      0.047 * sin(z * 0.21 - x * 0.34)
     if (mow) {
       const scale = s === 'tee' ? 0.97 : s === 'green' ? 0.74 : 0.4
       gain *=
         1 +
         0.13 * Math.tanh(8 * sin(scale * (z + 0.53 * x))) +
-        0.07 * Math.tanh(6 * cos(scale * (x - 0.53 * z)))
+        0.071 * Math.tanh(6 * cos(scale * (x - 0.53 * z)))
     }
-    gain *= shade(x, z)
+    gain *= shade(x, z) * (mow ? 1.12 : 1.05)
     let tone = p[s] || p.rough
+    // Use the analytic fairway edge at each vertex so the first cut follows
+    // the dogleg instead of visibly stepping from row to row.
+    if (s === 'fairway' || s === 'rough') {
+      const hole = c.holes[max(0, min(c.holes.length - 1, round(x / WIDTH)))]
+      const t = (z - hole.tee.z) * hole.dir
+      if (t > 10 && t < hole.length - 38) {
+        const edge = hole.width(z) * (0.7 + 0.3 * smooth((t - 9) / 40)) - abs(x - hole.center(z))
+        if (abs(edge) < 2.6) tone = p.rough.clone().lerp(p.fairway, smooth(0.5 + edge / 3.5))
+      }
+    }
     if (c.theme === 3 && off > 0) tone = p.sand
     if (c.theme === 9 && off > 0) tone = p.path
     colors[i * 3] = tone.r * gain
@@ -203,18 +185,18 @@ export function turf(root, c, o) {
   const wet = weather === 1 || weather === 3 || weather === 4
   const p = palette(c.theme, weather === 6),
     shade = canopyShade(c)
-  const { map, normal } = turfMaps(c.seed)
+  const { map, normal } = turfMaps(quality)
   const mat = quality
     ? new T.MeshStandardMaterial({
         vertexColors: true,
         map,
         normalMap: normal,
-        roughnessMap: map,
+
         roughness: wet ? 0.68 : 1,
-        normalScale: new T.Vector2(0.47, 0.47),
+        normalScale: new T.Vector2(0.32, 0.32),
       })
     : new T.MeshLambertMaterial({ vertexColors: true, map })
-  if (!quality) normal.dispose()
+
   const tiles = [],
     seen = new Set()
   function add(i, j) {
@@ -279,7 +261,7 @@ export function turf(root, c, o) {
 // Small square blade patches follow the viewer. Recycle one edge at a time
 // so the near grass stays rooted in world coordinates as the camera moves.
 function blades(group, c, p, quality, wet, time, shade, weather) {
-  const count = [160, 550, 1100, 1800, 2600][quality],
+  const count = [330, 850, 1400, 2050, 3000][quality],
     tiles = new Map(),
     free = []
   const blade = new T.BufferGeometry()
@@ -335,7 +317,7 @@ function blades(group, c, p, quality, wet, time, shade, weather) {
       if (s !== 'green' && s !== 'fairway' && s !== 'tee' && s !== 'rough' && s !== 'deep') continue
       if ((c.theme === 2 || c.theme === 8) && (s === 'deep' || s === 'rough')) continue
       const height =
-        (s === 'green' ? 0.011 : s === 'tee' ? 0.025 : s === 'fairway' ? 0.031 : s === 'deep' ? 0.34 : 0.132) *
+        (s === 'green' ? 0.011 : s === 'tee' ? 0.02 : s === 'fairway' ? 0.031 : s === 'deep' ? 0.34 : 0.132) *
         (0.56 + 0.84 * random())
       pt.set(a, y - 0.004, b)
       sz.set(min(0.026, 0.005 + height * 0.11), height, height)

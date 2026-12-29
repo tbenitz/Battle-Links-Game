@@ -1,3 +1,5 @@
+import { prepareTour } from './tour.js'
+import { loadGrove } from './land-forest.js'
 import * as T from 'three'
 import { buildWorld } from './world.js'
 import { makeGolfer, makeCart, makeHands } from './models.js'
@@ -60,8 +62,36 @@ function dimples() {
 }
 
 export async function createView(match, canvas, forceGL = false) {
+  // Do not expose an untextured fairway between the loader and the first frame.
+  T.Cache.enabled = true
+  const { theme, time, quality } = match.o
+  const maps = [
+    'sod',
+    'tour-light',
+    'tour-dark',
+    time !== 1 ? 'land-dusk' : theme === 0 ? 'resort' : 'land-sky',
+  ]
+  if (quality) maps.push('sod-normal')
+  if (theme !== 2 && theme !== 3) maps.push('ash', 'elm', 'fir')
+  const assets = Promise.all([
+    prepareTour(),
+    loadGrove(theme),
+    ...maps.map(async (name) => {
+      const url = new URL('../assets/' + name + '.webp', import.meta.url).href
+      try {
+        await new T.ImageLoader().loadAsync(url)
+      } catch (e) {
+        console.warn('Texture unavailable', name)
+      }
+    }),
+  ])
   let r
-  const options = { canvas, antialias: match.o.quality > 1, powerPreference: 'high-performance', alpha: false }
+  const options = {
+    canvas,
+    antialias: match.o.quality > 1,
+    powerPreference: 'high-performance',
+    alpha: false,
+  }
   if (!forceGL && match.o.engine !== 1 && navigator.gpu) {
     try {
       const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
@@ -92,7 +122,11 @@ export async function createView(match, canvas, forceGL = false) {
   r.shadowMap.type = T.PCFShadowMap
   r.toneMapping = T.ACESFilmicToneMapping
   r.toneMappingExposure = 1
-  return new View(match, r)
+  await assets
+  const view = new View(match, r)
+  // Three posts cached image callbacks on the following task.
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  return view
 }
 class View {
   constructor(match, r) {
@@ -106,7 +140,8 @@ class View {
     this.camera.add((this.hands = makeHands(g.me.color)))
     this.reset = true
     this.elapsed = 0
-    this.mode = 0
+    this.mode = 1
+    this.beforeGun = 1
     this.zoom = false
     this.replay = -1
     this.photo = null
@@ -116,6 +151,16 @@ class View {
     this.resize()
     const ballGeo = new T.SphereGeometry(0.02135, 24, 16),
       bump = dimples()
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 64
+    const ctx = canvas.getContext('2d'),
+      shade = ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
+    shade.addColorStop(0, '#11160efa')
+    shade.addColorStop(0.48, '#10170d9a')
+    shade.addColorStop(1, '#12180900')
+    ctx.fillStyle = shade
+    ctx.fillRect(0, 0, 64, 64)
+    const contactMap = new T.CanvasTexture(canvas)
     const diskGeo = new T.CircleGeometry(1, 22),
       haloGeo = new T.SphereGeometry(1, 16, 10)
     this.actors = g.players.map((p) => {
@@ -137,12 +182,32 @@ class View {
         basic({ transparent: true, opacity: 0.5, color: 0x111f1d, depthWrite: false }),
       )
       shadow.rotation.x = -pi / 2
+      const contact = new T.Group()
+      const patch = new T.Mesh(
+        new T.PlaneGeometry(1.55, 0.93),
+        basic({ map: contactMap, transparent: true, opacity: 0.62, depthWrite: false }),
+      )
+      patch.rotation.x = -pi / 2
+      contact.add(patch)
+      if (!r.shadowMap.enabled) {
+        // Soft directional ground shadows on low-end devices.
+        const length = new T.Mesh(
+          new T.PlaneGeometry(2.6, 0.75),
+          basic({ map: contactMap, transparent: true, opacity: 0.5, depthWrite: false }),
+        )
+        length.rotation.x = -pi / 2
+        const sun = new T.Group()
+        sun.add(length)
+        length.position.x = -0.65
+        contact.add(sun)
+      }
+      model.add(contact)
       const aura = new T.Mesh(
         haloGeo,
         basic({ transparent: true, opacity: 0.2, depthWrite: false, color: 0x64e7ff, wireframe: true }),
       )
       this.scene.add(model, cart, ball, shadow, aura)
-      return { model, cart, ball, shadow, aura }
+      return { model, cart, ball, shadow, aura, contact }
     })
     this.rewardMats = pcolors.map(
       (col, i) => new T.SpriteMaterial({ map: rewardTexture(i), toneMapped: false }),
@@ -206,6 +271,14 @@ class View {
   }
   rig(dt) {
     if (this.wasDriving && !this.g.me.drive) this.mode = this.walkMode || 0
+    if (!this.g.me.drive && this.g.me.gun >= 0 && !this.gunView) {
+      this.beforeGun = this.mode
+      this.mode = 0
+      this.gunView = true
+    } else if (this.gunView && (this.g.me.drive || this.g.me.gun < 0)) {
+      this.mode = this.g.me.drive ? 1 : this.beforeGun
+      this.gunView = false
+    }
     this.wasDriving = this.g.me.drive
     const g = this.g,
       p = g.me,
@@ -216,6 +289,8 @@ class View {
       pitch = p.pitch,
       fov = 56,
       shot = this.replay >= 0 || g.follow > 0
+    this.finishPose = this.replay < 0 && shot && this.mode === 1 && p.swing >= 0.32 && p.swing < 0.77
+    if (this.finishPose) shot = false
     let b = p.b
     if (this.replay >= 0) {
       b = g.lastPath[Math.min(g.lastPath.length - 1, Math.floor(this.replay))]
@@ -268,10 +343,10 @@ class View {
         up = dist(p.b, g.hole.pin) < 6 ? 5 : 11
         pitch = -1.15
       } else if (third) {
-        back = 3.9
-        up = p.crouch ? 1.8 : 2.28
-        side = 0.38
-        pitch = p.address ? -0.255 : pitch - 0.17
+        back = p.address ? 3.35 : 3.9
+        up = p.crouch ? 1.8 : p.address ? 1.61 : 2.28
+        side = p.address ? 0.12 : 0.38
+        pitch = p.address ? -0.213 + (this.finishPose ? (0.1 * (p.swing - 0.32)) / 0.45 : 0) : pitch - 0.17
       } else if (p.address || p.swing >= 0) {
         back = 2.55
         up = 1.45
@@ -356,21 +431,25 @@ class View {
       return (ax - f * dx) ** 2 + (az - f * dz) ** 2 < r * r
     }
     for (const p of g.players) {
-      const { model, cart, ball, shadow, aura } = this.actors[p.id],
+      const { model, cart, ball, shadow, aura, contact } = this.actors[p.id],
         v = p.cart,
         b = p.id ? p.b : this.focus
       const distance = dist(c.position, p)
       if (p.id)
         model.visible =
           !p.out && distance < 195 && (!p.done || g.time - p.end < 2.4) && (!p.fx[16] || distance < 5)
-      if (p.id && distance < 1.25 && !this.photo) model.visible = false
+      if (p.id && dist(c.position, g.torso(p)) < 0.66 && !this.photo) model.visible = false
       cart.visible = !p.out && dist(c.position, v) < 200
       if (!this.photo && (p.id || !g.me.drive) && obstructs(v, 1.67)) {
         cart.visible = false
         if (p.drive) model.visible = false
       }
       if (!this.photo && p.id && (g.me.address || g.follow) && obstructs(p, 1.15)) model.visible = false
-      if (!this.photo && !p.id && g.follow && obstructs(p, 0.5)) model.visible = false
+      if (!this.photo && !p.id && g.follow && !this.finishPose && obstructs(p, 0.5)) model.visible = false
+      contact.visible = !p.drive && !p.air && distance < 38
+      contact.position.set(p.address ? -0.81 : -0.075, 0.016, -0.05)
+      contact.rotation.y = p.address ? pi / 2 : 0
+      if (contact.children[1]) contact.children[1].rotation.y = -0.51 - p.yaw - contact.rotation.y
       pos(model, p)
       model.rotation.set(p.drive ? v.pitch : 0, p.yaw, p.drive ? v.roll : 0, 'YXZ')
       const state = {
@@ -493,6 +572,7 @@ class View {
     const trash = new Set(this.rewardMats)
     this.scene.traverse((o) => {
       if (o.geometry) trash.add(o.geometry)
+      if (o.skeleton) trash.add(o.skeleton)
       if (o.material) trash.add(o.material)
       if (o.isInstancedMesh) trash.add(o)
     })

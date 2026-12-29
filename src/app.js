@@ -1,4 +1,16 @@
-import { defaults, binding, modes, themes, objectives, keyName, dist, clamp, term, nice, fmt } from './rules.js'
+import {
+  defaults,
+  binding,
+  modes,
+  themes,
+  objectives,
+  keyName,
+  dist,
+  clamp,
+  term,
+  nice,
+  fmt,
+} from './rules.js'
 import { Match, blank } from './match.js'
 import { course } from './land-course.js'
 import { AudioMix } from './sound.js'
@@ -404,11 +416,12 @@ async function action(raw) {
   }
   if (a === 'next') {
     view.wasDriving = false
-    view.walkMode = 0
+    view.walkMode = 1
     g.begin((g.index + 1) % g.c.holes.length)
     view.reset = true
     view.replay = -1
-    view.mode = 0
+    view.mode = 1
+    view.gunView = false
     hide()
   }
   homepage(o)
@@ -469,7 +482,9 @@ function moveAim(dx, dy) {
   if (p.address) scale *= p.club === 13 ? 0.19 : 0.36
   if (!p.charging && !p.timing) {
     p.yaw -= dx * scale
-    p.pitch = p.address ? clamp(p.pitch - dy * scale, -0.49, -0.268) : clamp(p.pitch - dy * scale, -1.33, 1.15)
+    p.pitch = p.address
+      ? clamp(p.pitch - dy * scale, -0.49, -0.268)
+      : clamp(p.pitch - dy * scale, -1.33, 1.15)
   }
 }
 function control(a, down) {
@@ -612,18 +627,23 @@ document.addEventListener('keyup', (e) => control(keyAction(e.code), false))
 document.addEventListener('contextmenu', (e) => {
   if (g || rebinding) e.preventDefault()
 })
+let lockRequested = -Infinity
 document.addEventListener('mousedown', (e) => {
   if (bindEvent(e)) return
   if (!active() || e.target.id !== 'course') return
   e.preventDefault()
-  if (!document.pointerLockElement)
+  if (!document.pointerLockElement) {
+    lockRequested = performance.now()
     $('#course')
       .requestPointerLock?.()
       ?.catch?.(() => {})
+  }
   control(keyAction('Mouse' + e.button), true)
 })
 document.addEventListener('mouseup', (e) => control(keyAction('Mouse' + e.button), false))
 document.addEventListener('mousemove', (e) => {
+  // Skip the synthetic cursor warp when Chromium acquires pointer lock.
+  if (performance.now() - lockRequested < 250 && Math.hypot(e.movementX, e.movementY) > 150) return
   if (
     active() &&
     (document.pointerLockElement || e.buttons || (e.target.id === 'course' && !g.me.address && g.started))
@@ -641,7 +661,8 @@ document.addEventListener(
   { passive: false },
 )
 document.addEventListener('pointerlockchange', () => {
-  if (!document.pointerLockElement && active()) dialog('pause')
+  if (document.pointerLockElement) lockRequested = performance.now()
+  else if (active()) dialog('pause')
 })
 window.addEventListener('blur', () => {
   if (active()) dialog('pause')

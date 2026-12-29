@@ -100,7 +100,9 @@ export class Arena {
       p.fx[id] =
         id < 10
           ? Infinity
-          : [12, 12, 15, 14, 0, 8, 12, 0, 14, 20, 15, 15, 18, 16, 15, 0, 8, 20, 15, 16, 14, 12, 25, 16][id - 10]
+          : [12, 12, 15, 14, 0, 8, 12, 0, 14, 20, 15, 15, 18, 16, 15, 0, 8, 20, 15, 16, 14, 12, 25, 16][
+              id - 10
+            ]
     if (id === 29) p.auto = true
     p.bag.shift()
     this.emit('power', p)
@@ -123,8 +125,16 @@ export class Arena {
   allied(a, b) {
     return a === b || (this.o.mode === 2 && a.id % 2 === b.id % 2)
   }
+  // At address the simulation origin is the ball. Aim at the golfer's chest.
+  torso(p) {
+    if (!p.address || p.drive) return p
+    return { x: p.x - 0.61 * Math.cos(p.yaw), y: p.y, z: p.z + 0.61 * Math.sin(p.yaw) }
+  }
+  windingUp(p) {
+    return !!(p.id && p.address && !p.done && !p.down && !p.b.moving && (p.charge > 0 || p.pending))
+  }
   impact(a, p, k) {
-    if (this.safe(p) || this.allied(a, p) || p.hitBy[a.id] > this.time) return
+    if (!this.intensity || this.safe(p) || this.allied(a, p) || p.hitBy[a.id] > this.time) return
     p.hitBy[a.id] = this.time + (this.intensity === 1 ? 1.4 : 0.58)
     const putt = p.address && p.club === 13,
       factor = putt ? 0.33 : 1
@@ -144,7 +154,16 @@ export class Arena {
     if (k === 8 && !p.fx[18]) p.fx[48] = 4 * factor
     this.burst(p, weapons[k][6])
     this.emit('hit', p)
-    if (!a.id) this.toast('Hit  ·  ' + p.name, 1)
+    if (this.windingUp(p)) {
+      // Cancel only uncommitted shots. No stroke, saved lie or power-up is consumed.
+      p.brokenPower = p.charge * (p.pending ? Math.cos(((p.swing / 0.32) * Math.PI) / 2) : 1)
+      p.pending = p.shot = null
+      p.swing = -1
+      p.charge = 0
+      p.flinch = 0.95
+      p.delay = 4.15
+      if (!a.id) this.toast('Swing interrupted  ·  ' + p.name, 2)
+    } else if (!a.id) this.toast('Hit  ·  ' + p.name, 1)
     if (!p.id) this.toast(a.name + '  ·  ' + weapons[k][0], 1.3)
     if (p.health <= 0) {
       a.stats.tags++
@@ -275,7 +294,7 @@ export class Arena {
       for (const p of this.players)
         if (!this.allied(s.owner, p) && !p.done) {
           if (this.rule && dist(s, p.b) < 1 && Math.abs(s.y - p.b.y) < 1) this.deflect(p, s, s.k)
-          if (dist(s, p) < (p.drive ? 1.5 : 0.73) && s.y - p.y < 2 && s.y >= p.y - 0.1) {
+          if (dist(s, this.torso(p)) < (p.drive ? 1.5 : 0.57) && s.y - p.y < 2 && s.y >= p.y - 0.1) {
             this.impact(s.owner, p, s.k)
             s.life = 0
             break

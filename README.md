@@ -4,9 +4,17 @@
 
 Take a drive, chase the ball in a golf cart and finish on the green while rival golfers play their own shots. The default match puts you against three rivals at Championship Resort. Score comes from strokes and penalties. Tags break ties in Battle Golf.
 
+## Interrupt a swing
+
+Press **G** at the first tee to draw the blaster and start the clock. Turn right toward Riley. Wait for the amber **SWING!** countdown and hit the golfer before the club reaches the ball. Allow for projectile travel over longer distances. A successful hit stops the swing, makes the golfer recoil and forces another setup. The cancelled shot costs no stroke. A hit after contact leaves the shot in play.
+
+A full swing gives you about 2.15 seconds to interrupt, a putt about 1.72 seconds. The first rival tees off after roughly seven seconds. Later shots take about four to five seconds to set up. Rivals run at 5.15 m/s on ordinary ground, and their carts use 72% throttle. Shots and driving stay at normal speed while you compete. The game accelerates any remaining rivals after you finish a hole.
+
+Shields, teammates, protected greens and recovery immunity prevent interruptions. To contest putts, turn off **Protected greens** in Match Setup. The separate **Ball interference** setting governs deflections. Classic Golf and combat set to Off disable blasters.
+
 ## First round
 
-1. Select **Tee off**. The clock waits for your first shot or movement. Open **Match setup** to share a seed or choose different conditions.
+1. Select **Tee off**. You start in third person. Press **V** to cycle cameras. Drawing a blaster switches to first person and returning to golf restores your previous camera. The clock waits for your first shot or movement. Open **Match setup** to share a seed or choose different conditions.
 2. Hold right mouse to fine-tune the aim. Hold left mouse to charge, then release at the target mark. The power meter stops at full. In Precision or Simulation click once more when the contact marker reaches center.
 3. After landing, **E** enters your nearby cart. Drive with **WASD**, or press **F** to track your ball and step out automatically. **F** also runs to the ball on foot. Stop beside the ball with a club equipped.
 4. **Tab** opens the bag. Select a blaster or club, or cycle with the wheel. **G** swaps between golf and combat. **Q** uses a pickup and **X** switches inventory slots.
@@ -42,7 +50,7 @@ The site loads directly from this repository. There is no build step, hosted gam
 - `src/physics.js` integrates ball flight, spin, cup contacts, ground friction, impacts and cart dynamics. Both player and AI use the same fixed 120 Hz simulation.
 - `src/match.js` and `src/battle.js` handle the golfers, vehicles, decisions, scoring, 12 tools and 34 pickups.
 - `src/world.js` and `src/land-*.js` generate the seeded terrain, landscaping, lighting, weather and landmarks. `src/map.js` uses a worker to draw the course from those terrain queries.
-- `src/models.js` and the model modules contain procedural meshes, pose blending and arm IK. The cart uses seven body panels authored with [BOB](https://github.com/Bndrwe/bob) in `assets/model-cart.pipe` and converted into the indexed mesh data in `assets/model-shell.js`.
+- `src/models.js` and the model modules combine a textured, skinned golfer with procedural accessories. `src/tour.js` decodes the shared mesh and motion clips. Shoulder and hip rotations, stride, ankle lift and wrist paths come from captured movement. Inverse kinematics keeps the hands on the club. Putting uses a shorter procedural pendulum. The cart uses seven body panels authored with [BOB](https://github.com/Bndrwe/bob) in `assets/model-cart.pipe` and converted into the indexed mesh data in `assets/model-shell.js`.
 - `src/view.js` uses local Three.js modules. Auto prefers an available hardware WebGPU adapter and falls back to WebGL 2. Balanced and Low reduce GPU workload. Software rendering can be slow.
 - `src/save.js` stores complete round records in IndexedDB and backs up preferences in OPFS when available. Data is local to the browser profile. Private browsing and clearing site data can remove records.
 - `src/sound.js` synthesizes ambience, movement and equipment audio with Web Audio.
@@ -51,6 +59,6 @@ For development, serve the repository over HTTP (for example, `python3 -m http.s
 
 ## Scope and credits
 
-This is a playable browser exhibition. The visual style uses custom sports characters and procedural animation, instanced foliage, tiered terrain and shared seeded layouts. Themes change the environment and conditions. Some landmarks are scenery only. The rendering budget prioritizes integrated graphics. Full photorealism, motion capture, volumetric lighting and velocity-buffer motion blur are outside this build. Physical Chromebook performance still needs a device test.
+This is a playable browser exhibition. The golfers share a fitted MakeHuman mesh, with individual outfits, skin tones and accessories. The full swing, walk and jog use adapted CMU motion capture. Distant golfers simplify to reduce GPU work. The courses combine photographed turf and skies, reduced tree and rock meshes, layered foliage, and procedural terrain, buildings and landmarks. Themes change the environment and conditions. Some landmarks are scenery only. The rendering budget prioritizes integrated graphics. The result still has visible stylization, especially in the architecture, palms, cacti, carts, first-person hands and distant scenery. Volumetric lighting and velocity-buffer motion blur are outside this build. Physical Chromebook performance still needs a device test.
 
 Three.js r180 is distributed under its [MIT license](vendor/LICENSE). Barlow and Barlow Condensed use the [SIL Open Font License](assets/OFL.txt). See [landscape credits](assets/land-credits.md) for the CC0 sky and lighting sources. The title screen is original generated key art. Gameplay renders in real time.
