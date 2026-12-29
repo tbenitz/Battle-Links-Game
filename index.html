@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#071a24">
+  <title>BATTLE LINKS · Battle Golf</title>
+  <link rel="icon" href="assets/flag.svg">
+  <link rel="preload" as="image" href="assets/cover.webp">
+  <link rel="preload" as="font" type="font/ttf" href="assets/display.ttf" crossorigin>
+  <link rel="stylesheet" href="src/style.css">
+  <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+  <main id="home">
+    <header>
+      <img src="assets/flag.svg" alt="Battle Links" class="mark">
+      <nav><button class="active" data-do="home">Play</button><button data-do="guide">How to play</button><button data-do="records">Records</button></nav>
+      <div class="tools">
+        <button data-do="sound" title="Mute audio" aria-label="Mute audio"></button>
+        <button data-do="settings" title="Settings" aria-label="Settings" data-icon="settings"></button>
+        <button data-do="full" title="Toggle fullscreen" aria-label="Toggle fullscreen" data-icon="full"></button>
+      </div>
+    </header>
+    <div id="mast">
+      <h1>BATTLE<br><span>LINKS<svg viewBox="0 0 102 80" aria-hidden="true"><g fill="currentColor"><path d="M4 24h44l-9 7H12zm5 13h29l-1 7H0zm-2 13h32l4 7H16z"/><circle cx="68" cy="40" r="27"/></g><g fill="#102d30" opacity=".65"><circle cx="50" cy="39" r="3"/><circle cx="53" cy="50" r="3.7"/><circle cx="63" cy="56" r="3.7"/><circle cx="76" cy="56" r="3.4"/><circle cx="63" cy="44" r="3"/><circle cx="59" cy="33" r="2.4"/><circle cx="74" cy="46" r="2.3"/><circle cx="85" cy="48" r="2.4"/></g></svg></span></h1>
+      <div class="mode"><button data-do="prevMode" aria-label="Previous mode" data-icon="back"></button><strong id="chosen"></strong><button data-do="nextMode" aria-label="Next mode" data-icon="next"></button></div>
+      <div id="details"></div>
+      <div class="actions"><button class="primary" data-do="play"><i data-icon="play"></i>Tee off</button><button class="outline" data-do="setup"><i data-icon="tune"></i>Match setup</button></div>
+    </div>
+    <footer><span><kbd>Enter</kbd> Tee off</span><span><kbd>←</kbd><kbd>→</kbd> Change mode</span></footer>
+  </main>
+  <section id="field" hidden>
+    <canvas id="course" tabindex="0" aria-label="Golf course"></canvas>
+    <div id="hud">
+      <div id="splatter"></div><div id="vignette"></div>
+      <div id="markers"></div>
+      <div id="hole"></div><div id="breeze"></div><div id="stand"></div>
+      <div id="reticle"></div><div id="notice"></div>
+      <div id="mini"><canvas width="300" height="300"></canvas></div>
+      <div id="kit"></div><div id="prompt"></div><div id="meter"></div><div id="pocket"></div>
+    </div>
+  </section>
+  <section id="overlay" hidden><div class="panel" role="dialog" aria-modal="true" aria-labelledby="title"></div></section>
+  <p id="status" hidden role="status"></p>
+  <noscript>Enable JavaScript to play Battle Links.</noscript>
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>
